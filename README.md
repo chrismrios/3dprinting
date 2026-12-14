@@ -2,6 +2,19 @@
 
 Make, view, rate and remake 3D models for a Bambu Lab P2S + 4-color AMS, from your browser.
 
+
+## Prompt builder, print time and sending
+
+- **Prompt builder** (top of the form): a few words in, and a small Claude model (Haiku, through your Claude
+  subscription) writes what each kind needs. Raised art gets a Gemini prompt for flat, bold art with lines thick
+  enough for the chosen width; figures get three Gemini prompts (front, left side, back) of one design, ready for
+  Tripo; designs get a full prompt for Claude here. Suggested settings apply with one button.
+- **Check print time** slices the model with Bambu Studio on this PC: total time, color changes and how much of the
+  time they take, filament used and how much ends up in the model.
+- **Send to printer** hands the sliced file to Bambu Connect (Bambu's official route for other apps; install it on
+  this PC), where you choose the printer and press Send. Direct LAN printing needs the printer in LAN Only + Developer
+  Mode, which turns off Bambu's cloud and Handy app, so it is not built in.
+
 ## Start
 Double-click `start.cmd`, or run `npm start` and open http://localhost:3456.
 

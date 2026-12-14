@@ -58,8 +58,65 @@ function showPics(list, box) {
 const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
 
 // ---------- kinds ----------
+const BUILDER = {
+  design: { what: "— describe it, get a full prompt for Claude", idea: "What is it and what is it for? e.g. a stand for my Switch controller", size: "Rough size (mm)", sizeVal: 120 },
+  art: { what: "— a Gemini prompt for a picture that prints well small", idea: "What should the picture show? e.g. our book club logo, a horned warrior, mountains", size: "Width (mm)", sizeVal: 50 },
+  sculpt: { what: "— 3 Gemini prompts: front, side and back of one figure", idea: "What figure? e.g. a cartoon corgi sitting, orange and white", size: "Height (mm)", sizeVal: 80 },
+};
+function setBuilder(kind) {
+  const b = BUILDER[kind];
+  $("#bWhat").textContent = b.what;
+  $("#bIdea").placeholder = b.idea;
+  $("#bSizeLabel").textContent = b.size;
+  $("#bSize").value = b.sizeVal;
+  $("#bOut").replaceChildren();
+}
+function copyBlock(title, text) {
+  const pre = el("textarea", { className: "bText", readOnly: true, rows: 5, value: text });
+  return el("div", { className: "bBlock" }, el("div", { className: "row" }, el("b", { textContent: title, style: "flex:1" }),
+    el("button", { type: "button", textContent: "Copy", onclick: guard(async () => { pre.select(); await navigator.clipboard.writeText(text).catch(() => document.execCommand("copy")); toast("Copied: paste it into Gemini"); }) })), pre);
+}
+$("#bGo").onclick = guard(async () => {
+  const kind = state.kind, btn = $("#bGo");
+  btn.disabled = true; btn.textContent = "Building…";
+  try {
+    const r = await api("assist", "POST", { kind, idea: $("#bIdea").value, sizeMm: +$("#bSize").value, colors: +$("#bColors").value, use: kind === "art" ? $("#bUse").value : "" });
+    const out = [];
+    if (r.name && !$("#name").value) $("#name").value = r.name;
+    if (kind === "design") {
+      out.push(copyBlock("Prompt for Claude", r.prompt || ""), el("button", { type: "button", className: "wide", textContent: "Use this prompt", onclick: () => { $("#prompt").value = r.prompt || ""; toast("Prompt filled in: press Generate"); } }));
+      if (r.questions?.length) out.push(el("p", { className: "muted", textContent: "Worth checking: " + r.questions.join(" · ") }));
+    } else if (kind === "art") {
+      out.push(copyBlock("Prompt for Gemini", r.prompt || ""));
+      out.push(el("p", { className: "muted", textContent: "Make the picture in Gemini, save it, then add it under Picture below." }));
+    } else {
+      for (const [k, label] of [["front", "Front view"], ["side", "Left side view"], ["back", "Back view"]]) if (r.prompts?.[k]) out.push(copyBlock(`Gemini · ${label}`, r.prompts[k]));
+      out.push(el("p", { className: "muted", textContent: "Make all three in the same Gemini chat so the character stays the same, add them under Photos, and mark them Front, Left side and Back." }));
+    }
+    const s = r.settings || {};
+    if (Object.keys(s).length) out.push(el("button", { type: "button", className: "wide", textContent: "Apply suggested settings", onclick: () => applySuggested(kind, s) }));
+    if (r.tips?.length) out.push(el("ul", { className: "muted" }, ...r.tips.map((t) => el("li", { textContent: t }))));
+    $("#bOut").replaceChildren(...out);
+  } finally {
+    btn.disabled = false; btn.textContent = "Build prompt";
+  }
+});
+function applySuggested(kind, s) {
+  // A select only takes a value it offers; anything else would blank it.
+  const set = (id, v) => { const e = $(id); if (v === undefined || v === null || !e) return; if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return; e.value = v; };
+  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); set("#magnetDia", s.magnetDia); set("#holeDia", s.holeDia); }
+  if (kind === "sculpt") {
+    if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine);
+    if (s.color !== undefined) $("#color").checked = !!s.color;
+    set("#figColors", s.figColors); set("#heightMm", s.heightMm);
+    updateEngine();
+  }
+  toast("Settings applied");
+}
+
 function setKind(kind) {
   state.kind = kind;
+  setBuilder(kind);
   for (const b of $("#kinds").children) b.classList.toggle("on", b.dataset.kind === kind);
   for (const e of document.querySelectorAll("[data-for]")) e.hidden = !e.dataset.for.split(" ").includes(kind);
   state.pics.splice(MAX_PICS[kind]);
@@ -185,6 +242,8 @@ async function showVersion(v) {
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
   if (!v) return viewer.show([]);
   const kind = state.project.kind;
+  showPrint(null);
+  api(`projects/${state.project.id}/v/${v.n}/slice`).then((s) => { if (state.version === v) showPrint(s); }).catch(() => {});
   $("#title").textContent = `${KIND_ICON[kind] || ""} ${state.project.name}`;
   $("#versions").replaceChildren(...state.project.versions.map((x) => el("button", {
     textContent: `v${x.n}${x.rating ? " ★" + x.rating : ""}${x.printResult === "good" ? " ✓" : x.printResult === "failed" ? " ✗" : ""}`,
@@ -353,6 +412,27 @@ $("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b)
 $("#engine").onchange = $("#perPhoto").onchange = $("#color").onchange = updateEngine;
 $("#printResult").onchange = guard(() => rate({ printResult: $("#printResult").value }));
 $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
+/** Bambu Studio's own numbers for this version, once it has been sliced. */
+function showPrint(s) {
+  const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
+  if (!s?.seconds) { $("#printInfo").textContent = "Print time, color changes and filament come from Bambu Studio's own slicer."; return; }
+  const color = s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : "";
+  $("#printInfo").replaceChildren(el("b", { textContent: `${hm(s.seconds)}` }), `${color} · ${s.grams.toFixed(0)} g filament (${s.modelGrams.toFixed(1)} g in the model)`,
+    ...(s.warnings?.length ? [el("br"), el("span", { className: "warn", textContent: s.warnings.join("; ") })] : []));
+}
+$("#sliceBtn").onclick = guard(async () => {
+  const v = state.version, btn = $("#sliceBtn");
+  btn.disabled = true; btn.textContent = "Slicing in Bambu Studio…";
+  try { const s = await api(`projects/${state.project.id}/v/${v.n}/slice`, "POST", {}); if (state.version === v) showPrint(s); }
+  finally { btn.disabled = false; btn.textContent = "Check print time"; }
+});
+$("#sendBtn2").onclick = guard(async () => {
+  if (!state.settings?.bambuConnect) throw new Error("Install Bambu Connect on the PC first (bambulab.com/en/download/bambu-connect). It is Bambu's own way for other apps to send prints");
+  const btn = $("#sendBtn2");
+  btn.disabled = true; btn.textContent = "Preparing…";
+  try { await api(`projects/${state.project.id}/v/${state.version.n}/send`, "POST", {}); toast("Opened in Bambu Connect on the PC: choose the printer and press Send"); }
+  finally { btn.disabled = false; btn.textContent = "Send to printer"; }
+});
 $("#openBtn").onclick = guard(async () => { await api(`projects/${state.project.id}/v/${state.version.n}/open`, "POST", {}); toast("Opening in Bambu Studio…"); });
 $("#renameBtn").onclick = guard(async () => {
   const name = prompt("Model name", state.project.name);

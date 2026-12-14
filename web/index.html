@@ -26,6 +26,15 @@
 
       <input id="name" placeholder="Name (optional)" maxlength="80">
 
+      <details id="builder"><summary>✨ Prompt builder <span class="muted" id="bWhat"></span></summary>
+        <textarea id="bIdea" rows="2"></textarea>
+        <div class="row"><label><span id="bSizeLabel">Size (mm)</span><input id="bSize" type="number" value="60" min="10" max="250"></label>
+          <label>Colors<select id="bColors"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label></div>
+        <label data-for="art">Use<select id="bUse"><option>Keychain</option><option>Fridge magnet</option><option>Coin or token</option><option>Badge or patch</option><option>Coaster</option><option>Sign or plaque</option></select></label>
+        <button type="button" id="bGo" class="wide">Build prompt</button>
+        <div id="bOut"></div>
+      </details>
+
       <label data-for="design">Describe it<textarea id="prompt" rows="5" placeholder="A MagSafe stand for an iPhone 16 Pro Max, 12° recline, cable out the back, matte white"></textarea></label>
       <label data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span><textarea id="artPrompt" rows="2" placeholder="A round 50 mm keychain, raised design, 4 mm hole"></textarea></label>
 
@@ -98,6 +107,10 @@
     <p id="summary"></p>
     <ul id="checks"></ul>
     <div id="legend"></div>
+    <div id="printBox">
+      <p id="printInfo" class="muted">Print time, color changes and filament come from Bambu Studio's own slicer.</p>
+      <div class="row"><button id="sliceBtn" style="flex:1">Check print time</button><button id="sendBtn2" style="flex:1" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there">Send to printer</button></div>
+    </div>
     <button id="openBtn" class="primary wide">Open in Bambu Studio</button>
     <div class="row"><a id="dl3mf">Download 3MF</a><a id="dlStl">Download STL</a></div>
 

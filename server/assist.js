@@ -1,0 +1,65 @@
+// Prompt builder: turns a short idea into what each kind of model needs. Picture and figure prompts are written for
+// an image generator (Gemini) whose pictures the user pastes back into the app; design prompts go straight to Claude
+// here. Runs on a small, fast model through the user's Claude subscription.
+import { askClaude } from "./llm.js";
+import { extractJson } from "./generate.js";
+
+const NOZZLE_MM = 0.4;
+
+const COMMON = `You write prompts for a person making 3D prints on a Bambu Lab P2S with a 4-color AMS (one nozzle, 0.4 mm).
+Answer with one \`\`\`json block only, no other text. Tips are about the picture or the app settings only, never print order or slicer steps.`;
+
+function system(kind, { sizeMm, colors }) {
+  if (kind === "art") {
+    // The thinnest line that survives at this size, as a share of the picture's width.
+    const line = Math.max(1, Math.ceil(((2.5 * NOZZLE_MM) / sizeMm) * 1000) / 10);
+    return `${COMMON}
+The user will paste your prompt into Gemini to make a picture, then the app turns the picture into a flat,
+multi-color printed badge, coin, magnet, keychain or coaster about ${sizeMm} mm wide.
+What prints well: flat vector art like an enamel pin or sticker; exactly ${colors} solid colors plus a plain white background;
+no gradients, shading, glow, texture, noise or photo detail; every line, gap and letter stroke at least ${line}% of the
+image width (thinner disappears at ${sizeMm} mm); bold, chunky shapes; at most 2-3 short words of text, large and bold;
+centered on a square canvas with even margins; strong contrast between neighbouring colors.
+JSON fields: "name" (2-4 words), "prompt" (one paragraph for Gemini, naming the ${colors} colors), "settings" (for the app:
+"widthMm" number, "backing" one of outline|circle|rounded|rect, "style" flat|raised, "colors" ${colors}, "magnetDia" mm or 0,
+"holeDia" mm or 0 — a keychain gets a 4 mm hole, a fridge magnet a pocket for a 10 mm magnet unless the user says otherwise),
+"tips" (up to 3 short strings).`;
+  }
+  if (kind === "sculpt") {
+    return `${COMMON}
+The user will paste your prompts into Gemini to make reference pictures of ONE character or object, then send them to an
+image-to-3D AI (Tripo) that builds a printable figure about ${sizeMm} mm tall from them. Tripo combines a front, a left side
+and a back view, so write three prompts that describe the SAME design identically (copy the description word for word
+in each) and differ only in the view: straight front view, straight left side profile, straight back view.
+What works: full body in frame with feet or base visible; plain light grey studio background; soft even light, no strong
+shadows; orthographic, camera at mid height; toy or vinyl-figure look with chunky, solid shapes; no thin parts (whiskers,
+loose hair strands, thin tails, separate fingers, thin weapons) since they break at small sizes; limbs close to the body;
+standing on a small flat base if it would tip over; ${colors === 1 ? "one color, like a plain resin figure" : `${colors} clearly separated solid colors, no gradients`}.
+JSON fields: "name" (2-4 words), "prompts" ({"front", "side", "back"} each one paragraph for Gemini), "settings" (for the app:
+"engine" "draft" or "detailed", "color" true/false, "figColors" ${colors}, "heightMm" ${sizeMm}), "tips" (up to 3 short strings,
+e.g. mark the photos Front / Left side / Back in the app).`;
+  }
+  return `${COMMON}
+The user describes something to design; Claude in this app will model it in CAD (boxes, holders, stands, signs, parts).
+Write the prompt Claude should get: what it is and what it is for, key dimensions in millimetres (estimate sensibly and
+say so when unsure), what it must fit (devices, screws, magnets with exact sizes if known), tolerances for fits (0.2-0.3 mm
+per side), printability (flat base, no unsupported overhangs past 45°, walls at least 1.2 mm), and up to ${colors} colors with
+what each colors.
+JSON fields: "name" (2-4 words), "prompt" (one paragraph), "questions" (up to 3 short things to measure or decide, if any), "tips" (up to 2).`;
+}
+
+/** { kind: design|art|sculpt, idea, sizeMm, colors, use } → what the builder suggests. */
+export async function buildPrompt({ kind, idea, sizeMm, colors, use }, { signal } = {}) {
+  if (!["design", "art", "sculpt"].includes(kind)) throw new Error("pick what you are making first");
+  if (!String(idea || "").trim()) throw new Error("describe your idea in a few words");
+  const size = Math.max(10, Math.min(250, +sizeMm || (kind === "art" ? 60 : 80)));
+  const n = Math.max(1, Math.min(4, Math.round(+colors) || 3));
+  const reply = await askClaude({
+    system: system(kind, { sizeMm: size, colors: n }),
+    prompt: `Idea: ${String(idea).slice(0, 2000)}${use ? `\nUse: ${use}` : ""}\nSize: ${size} mm\nColors: ${n}`,
+    model: process.env.ASSIST_MODEL || "haiku", signal, timeoutMs: 120000,
+  });
+  const out = extractJson(reply);
+  if (!out) throw new Error("the prompt builder did not answer properly; try again");
+  return { kind, ...out };
+}

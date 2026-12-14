@@ -87,3 +87,10 @@ summary { cursor:pointer; font-weight:600; margin:6px 0; }
 #library .libthumb { width:40px; height:40px; object-fit:contain; border-radius:6px; background:var(--bg); flex:none; }
 .spend { font-size:13px; margin:2px 0 8px; color:var(--muted, #666); }
 #spendBox ul { margin:4px 0 0; padding-left:18px; max-height:160px; overflow:auto; font-size:12px; }
+
+#builder { border:1px solid var(--line); border-radius:8px; padding:6px 9px; margin:6px 0; }
+#builder summary { cursor:pointer; font-weight:600; }
+#builder .bBlock { margin:8px 0; }
+#builder .bText { width:100%; font-size:12px; }
+#printBox { margin:8px 0; }
+#printInfo .warn { color:#b45309; }

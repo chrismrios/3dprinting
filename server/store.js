@@ -137,6 +137,8 @@ export function replaceVersion(id, n, change, data) {
   for (const f of VERSION_FILES) if (existsSync(join(d, f))) cpSync(join(d, f), join(keep, f));
   for (const f of ["preview.png", "script.sculta"]) if (existsSync(join(d, f)) && !data[f === "preview.png" ? "png" : "script"]) rmSync(join(d, f));
   rmSync(join(d, "thumb.png"), { force: true }); // the model changed: its list thumbnail is drawn again
+  rmSync(join(d, "slice.json"), { force: true }); // and its print estimate is out of date
+  rmSync(join(d, "slice"), { recursive: true, force: true });
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
   writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) });
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };

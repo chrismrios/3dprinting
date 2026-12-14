@@ -64,6 +64,10 @@ function findBackground(rgba, w, h, removeBackground, notes) {
 
 /** Binary opening with a (2r+1)² square: keeps only parts of the mask at least 2r+1 cells wide. */
 function opening(mask, w, h, r) {
+  return morph(morph(mask, w, h, r, "all"), w, h, r, "any");
+}
+/** Erosion ("all") or dilation ("any") with a (2r+1)² square. */
+function morph(src, w, h, r, want) {
   const pass = (src, want) => {
     const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h), full = 2 * r + 1;
     const run = (get, set, n) => {
@@ -75,7 +79,32 @@ function opening(mask, w, h, r) {
     for (let x = 0; x < w; x++) run((y) => tmp[y * w + x], (y, v) => { out[y * w + x] = v; }, h);
     return out;
   };
-  return pass(pass(mask, "all"), "any");
+  return pass(src, want);
+}
+
+/**
+ * Lines and dots too thin to print (outlines on a small badge) are drawn thicker, to the thinnest printable width,
+ * instead of being dropped; otherwise a figure loses its outline and melts into its background. Where thickened
+ * lines meet, the color furthest from the overall tone wins (black outlines, white lettering), not a mid-tone fill.
+ */
+function thickenThin(labels, w, h, r, palette) {
+  const colors = palette.length, grown = new Array(colors).fill(0);
+  if (r < 1) return grown;
+  const area = new Array(colors).fill(0);
+  labels.forEach((v) => { if (v >= 0) area[v]++; });
+  const lum = palette.map(([R, G, B]) => 0.299 * R + 0.587 * G + 0.114 * B), all = area.reduce((x, y) => x + y, 0) || 1;
+  const mean = lum.reduce((s, l, c) => s + (l * area[c]) / all, 0);
+  const order = [...area.keys()].sort((a, b) => Math.abs(lum[a] - mean) - Math.abs(lum[b] - mean));
+  const thick = [];
+  for (const c of order) {
+    if (lum[c] > mean - 40) continue; // outlines are dark; light fuzz is dropped as before
+    const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0)), kept = opening(mask, w, h, r);
+    const thin = Uint8Array.from(mask, (v, i) => (v && !kept[i] ? 1 : 0));
+    if (!thin.some(Boolean)) continue;
+    thick.push([c, morph(thin, w, h, r, "any")]);
+  }
+  for (const [c, wide] of thick) for (let i = 0; i < w * h; i++) if (wide[i] && labels[i] >= 0 && labels[i] !== c) { labels[i] = c; grown[c]++; }
+  return grown;
 }
 
 /** Removes features thinner than the nozzle can print; their cells join the nearest surviving color. */
@@ -231,9 +260,13 @@ export function buildRelief(image, input) {
   if (holeDia > 0) punchHole(labels, w, h, cell, holeDia, notes);
 
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
+  // Soft-edge colors go first, so only real lines are thickened.
+  removeFringes(labels, w, h, colors.length);
+  const grown = thickenThin(labels, w, h, r, colors);
   const { lost, total } = removeThin(labels, w, h, r, colors.length);
   removeFringes(labels, w, h, colors.length);
   removeDiagonals(labels, w, h);
+  if (grown.some((n) => n > 0)) notes.push({ level: "ok", text: `Lines thinner than ${MIN_FEATURE_MM} mm were drawn thicker so they print; at this size fine detail is simplified` });
   lost.forEach((n, c) => {
     if (total[c] && n / total[c] > 0.25)
       notes.push({ level: "warn", text: `${Math.round((100 * n) / total[c])}% of the ${hex(colors[c])} detail is thinner than ${MIN_FEATURE_MM} mm and was dropped; make it bigger` });

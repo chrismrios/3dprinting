@@ -10,6 +10,8 @@ import * as store from "./store.js";
 import { generate } from "./generate.js";
 import { ENGINES, falBalance } from "./sculpt.js";
 import { spendEstimate } from "./generate.js";
+import { sliceVersion, sliceSummary, sendToBambuConnect, hasBambuConnect } from "./bambu.js";
+import { buildPrompt } from "./assist.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json" };
@@ -79,7 +81,8 @@ async function api(req, res, path) {
   const parts = path.split("/").slice(2);
   const [a, id, b, n, c] = parts;
   const m = req.method;
-  if (a === "settings" && m === "GET") return send(res, 200, { ...store.publicSettings(), engines: ENGINES });
+  if (a === "settings" && m === "GET") return send(res, 200, { ...store.publicSettings(), engines: ENGINES, bambuConnect: hasBambuConnect() });
+  if (a === "assist" && m === "POST") return send(res, 200, await buildPrompt(await body(req)));
   if (a === "spending" && m === "GET") {
     const entries = store.spending(spendEstimate);
     return send(res, 200, { total: entries.reduce((s, e) => s + e.cost, 0), runs: entries.length, balance: await falBalance(), recent: entries.slice(-20).reverse() });
@@ -98,6 +101,9 @@ async function api(req, res, path) {
       if (c === "undo" && m === "POST") return send(res, 200, store.undoVersion(id, n));
       if (c === "copy" && m === "POST") return send(res, 200, store.copyVersion(id, n));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
+      if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
+      if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});
+      if (c === "send" && m === "POST") return await sendToBambuConnect(id, n), send(res, 200, {});
       if (c === "thumb.png" && m === "PUT") return store.saveThumb(id, n, Buffer.from(String((await body(req)).png || ""), "base64")), send(res, 200, {});
       if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {
         const p = store.versionFile(id, n, c);
