@@ -52,6 +52,7 @@ async function addPics(list, files, max, box) {
 function showPics(list, box) {
   box.replaceChildren(...list.map((p, i) => el("span", { className: "pic" }, el("img", { src: p.thumb, alt: "" }),
     el("button", { type: "button", textContent: "×", title: "Remove", onclick: () => { list.splice(i, 1); showPics(list, box); } }))));
+  if (box.id === "picList") updateEngine();
 }
 const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
 
@@ -66,44 +67,42 @@ function setKind(kind) {
   updateEngine();
 }
 function updateEngine() {
-  const engine = $("#engine").value;
-  const notes = {
-    trellis: "Sends the photos to fal.ai (about $0.02 per model). Several photos are combined into one model.",
-    hunyuan: "Sends the first photo to fal.ai (about $0.16 per model). Good detail from a single clear photo.",
-    meshy: "Sends the photos to Meshy (20 credits per model, or more).",
-    import: "Free. Use a GLB, OBJ or STL you already have; the photos are kept as reference for Claude.",
-  };
-  const service = SERVICE[engine], connected = !service || state.settings?.[service.key];
-  $("#engineNote").textContent = notes[engine] || "";
+  const engine = $("#engine").value, tier = state.settings?.engines?.[engine];
+  const connected = !tier || state.settings?.fal, photos = state.pics.length;
+  $("#engineNote").textContent = tier ? tier.note : "Free. Use a GLB, OBJ or STL you already have; the photos are kept as reference for Claude.";
   $("#connectBox").hidden = connected;
-  if (service) $("#connectLabel").innerHTML = `${service.name} key <span class="muted">(<a href="${service.url}" target="_blank" rel="noopener">get one here</a>)</span>`;
   $("#importBox").hidden = engine !== "import";
-  $("#perPhotoBox").hidden = engine === "import" || engine === "hunyuan" || !connected;
-  $("#createBtn").hidden = state.kind === "sculpt" && !connected;
+  $("#perPhotoBox").hidden = !tier || tier.multi === "views" || !connected;
+  const sculpt = state.kind === "sculpt";
+  $("#createBtn").hidden = sculpt && !connected;
+  $("#createBtn").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked).toFixed(2)}` : "Generate";
+  // Best uses every photo as a view of the object: label which is which.
+  const views = sculpt && tier?.multi === "views" ? ["front", "back", "left", "right"] : [];
+  [...$("#picList").children].forEach((p, i) => (p.dataset.view = views[i] || ""));
 }
-const SERVICE = {
-  trellis: { key: "fal", field: "falKey", name: "fal.ai", url: "https://fal.ai/dashboard/keys" },
-  hunyuan: { key: "fal", field: "falKey", name: "fal.ai", url: "https://fal.ai/dashboard/keys" },
-  meshy: { key: "meshy", field: "meshyKey", name: "Meshy", url: "https://www.meshy.ai/settings/api" },
-};
+/** Same rule as engineCost in server/sculpt.js. */
+function cost(tier, photos, perPhoto) {
+  const runs = perPhoto && tier.multi !== "views" && photos > 1 ? photos : 1;
+  return runs * (tier.price + (tier.multi === "views" && photos > 1 ? tier.extraViews : 0));
+}
 
 async function loadSettings() {
   state.settings = await api("settings");
-  const s = state.settings, opts = [
-    ["trellis", "TRELLIS · fal.ai", s.fal], ["hunyuan", "Hunyuan3D 2 · fal.ai", s.fal], ["meshy", "Meshy", s.meshy], ["import", "Use a model file I already have", true],
-  ];
-  const keep = $("#engine").value || "trellis";
-  $("#engine").replaceChildren(...opts.map(([v, label, ok]) => el("option", { value: v, textContent: ok || v === "import" ? label : `${label} (not connected)` })));
-  $("#engine").value = keep;
+  const s = state.settings, keep = $("#engine").value || "draft";
+  $("#engine").replaceChildren(
+    ...Object.entries(s.engines).map(([v, t]) => el("option", { value: v,
+      textContent: `${t.label} — $${t.price.toFixed(2)}${t.extraViews ? ` ($${(t.price + t.extraViews).toFixed(2)} with extra views)` : ""}${s.fal ? "" : " · not connected"}` })),
+    el("option", { value: "import", textContent: "Use a model file I already have — free" }));
+  $("#engine").value = keep in s.engines || keep === "import" ? keep : "draft";
   updateEngine();
 }
 $("#connectBtn").onclick = guard(async () => {
-  const service = SERVICE[$("#engine").value], key = $("#connectKey").value.trim();
-  if (!key) throw new Error(`Paste your ${service.name} key`);
-  await api("settings", "PUT", { [service.field]: key });
+  const key = $("#connectKey").value.trim();
+  if (!key) throw new Error("Paste your fal.ai key");
+  await api("settings", "PUT", { falKey: key });
   $("#connectKey").value = "";
   await loadSettings();
-  toast(`${service.name} connected`);
+  toast("fal.ai connected");
 });
 $("#connectKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#connectBtn").click(); } };
 
@@ -303,7 +302,7 @@ $("#newBtn").onclick = guard(async () => {
   setKind(state.kind);
 });
 $("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
-$("#engine").onchange = updateEngine;
+$("#engine").onchange = $("#perPhoto").onchange = updateEngine;
 $("#printResult").onchange = guard(() => rate({ printResult: $("#printResult").value }));
 $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
 $("#openBtn").onclick = guard(async () => { await api(`projects/${state.project.id}/v/${state.version.n}/open`, "POST", {}); toast("Opening in Bambu Studio…"); });
@@ -316,14 +315,13 @@ $("#renameBtn").onclick = guard(async () => {
 $("#deleteBtn").onclick = guard(() => deleteProject(state.project));
 $("#settingsBtn").onclick = () => {
   $("#bambuPath").value = state.settings.bambuPath;
-  $("#falKey").value = $("#meshyKey").value = "";
+  $("#falKey").value = "";
   $("#falKey").placeholder = state.settings.fal ? "saved" : "not set";
-  $("#meshyKey").placeholder = state.settings.meshy ? "saved" : "not set";
   $("#settings").showModal();
 };
 $("#settings").onclose = guard(async () => {
   if ($("#settings").returnValue !== "save") return;
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value, meshyKey: $("#meshyKey").value });
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value });
   await loadSettings();
   toast("Settings saved");
 });

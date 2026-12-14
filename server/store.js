@@ -9,7 +9,7 @@ import { write3MF } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
-const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", meshyKey: "" };
+const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "" };
 const MAX_UNDO = 15;
 const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "script.sculta", "images.json", "source.json.gz"];
 
@@ -32,18 +32,18 @@ export function getSettings() {
 /** What the browser may see: never the keys themselves. */
 export function publicSettings() {
   const s = getSettings();
-  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY), meshy: !!(s.meshyKey || process.env.MESHY_API_KEY) };
+  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY) };
 }
 export function saveSettings(input = {}) {
   mkdirSync(DATA, { recursive: true });
   const s = getSettings();
   if (input.bambuPath) s.bambuPath = String(input.bambuPath);
   // An empty field keeps the saved key; "-" clears it.
-  for (const k of ["falKey", "meshyKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
+  for (const k of ["falKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
   writeJson(join(DATA, "settings.json"), s);
   return publicSettings();
 }
-export const apiKey = (name) => (name === "fal" ? getSettings().falKey || process.env.FAL_KEY : getSettings().meshyKey || process.env.MESHY_API_KEY) || "";
+export const apiKey = () => getSettings().falKey || process.env.FAL_KEY || "";
 
 export function createProject(name, kind = "design") {
   const project = { id: randomUUID(), name: String(name || "Untitled").trim().slice(0, 80) || "Untitled", kind, created: new Date().toISOString() };

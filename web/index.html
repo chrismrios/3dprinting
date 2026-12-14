@@ -54,11 +54,11 @@
       </details>
 
       <div data-for="sculpt">
-        <label>3D engine<select id="engine"></select></label>
+        <label>Quality and price<select id="engine"></select></label>
         <p class="muted" id="engineNote"></p>
         <div id="connectBox" class="connect">
           <p><b>Connect the 3D service</b> — paste the key once; after that the photos go to it from here and the model comes back into this app to refine, test and print.</p>
-          <label><span id="connectLabel"></span><input id="connectKey" type="password" autocomplete="off" placeholder="paste key"></label>
+          <label>fal.ai key <span class="muted">(<a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener">get one here</a>; add a few dollars of credit)</span><input id="connectKey" type="password" autocomplete="off" placeholder="paste key"></label>
           <button type="button" id="connectBtn">Connect</button>
         </div>
         <div id="importBox">
@@ -121,8 +121,7 @@
   <form method="dialog">
     <h2>Settings</h2>
     <label>Bambu Studio path<input id="bambuPath"></label>
-    <label>fal.ai key <span class="muted">(TRELLIS ≈ $0.02, Hunyuan3D ≈ $0.16 per model)</span><input id="falKey" type="password" autocomplete="off"></label>
-    <label>Meshy key <span class="muted">(20 credits per model)</span><input id="meshyKey" type="password" autocomplete="off"></label>
+    <label>fal.ai key <span class="muted">(for sculpted figures, $0.02–0.80 per model; <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener">get one</a>)</span><input id="falKey" type="password" autocomplete="off"></label>
     <p class="muted">Keys stay on this PC in data/settings.json. Leave a field empty to keep the saved key; type - to remove it.</p>
     <div class="row"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
   </form>

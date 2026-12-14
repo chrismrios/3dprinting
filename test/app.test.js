@@ -200,9 +200,10 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   process.env.FAL_KEY = "test";
   const { generateShape, buildSculpt } = await import("../server/sculpt.js");
   const img = { mediaType: "image/png", data: "eA==" };
-  const mesh = await generateShape("trellis", [img, img], {});
-  assert.equal(submitted.url, "/fal-ai/trellis/multi");
-  assert.equal(submitted.body.image_urls.length, 2);
+  const mesh = await generateShape("best", [img, img, img], {});
+  assert.equal(submitted.url, "/hunyuan-3d/v3.6/image-to-3d");
+  assert.equal(submitted.body.generate_type, "Geometry");
+  assert.deepEqual(submitted.body.view_images.map((v) => v.view), ["back", "left"]);
   assert.equal(submitted.auth, "Key test");
   const r = buildSculpt(mesh, { heightMm: 60, baseCutMm: 2 });
   const b = bounds(r.parts);
@@ -211,6 +212,27 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   assert.ok(r.checks.some((c) => c.text === "All parts are watertight"), JSON.stringify(r.checks));
   assert.ok(volume(r.parts[0]) > 0);
   delete process.env.FAL_KEY;
+});
+
+test("sculpt: each fal.ai tier asks for shape only, and costs add up", async () => {
+  const { falRequest, engineCost, ENGINES } = await import("../server/sculpt.js");
+  const img = { mediaType: "image/png", data: "eA==" };
+  assert.deepEqual(Object.keys(ENGINES), ["test", "draft", "detailed", "best"]);
+  assert.equal(falRequest("test", [img, img])[0], "fal-ai/trellis/multi");
+  assert.equal(falRequest("test", [img])[0], "fal-ai/trellis");
+  const [draft, d] = falRequest("draft", [img, img]);
+  assert.equal(draft, "tripo3d/h3.5/image-to-3d");
+  assert.equal(d.texture, false); assert.equal(d.pbr, false); assert.equal(d.geometry_quality, "standard");
+  assert.equal(falRequest("detailed", [img])[1].geometry_quality, "detailed");
+  assert.equal(falRequest("best", [img])[1].view_images, undefined);
+  assert.equal(falRequest("best", [img, img, img, img, img])[1].view_images.length, 3);
+  assert.throws(() => falRequest("meshy", [img]));
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  near(engineCost("draft", 1), 0.3);
+  near(engineCost("draft", 3, true), 0.9);
+  near(engineCost("detailed", 2, false), 0.45);
+  near(engineCost("best", 1), 0.6);
+  near(engineCost("best", 4, true), 0.8); // views, never one per photo
 });
 
 test("sculpt: OBJ and STL files import", async () => {

@@ -24,14 +24,21 @@ After a major Bambu Studio update, run `node scripts/make-templates.mjs`.
 | Picture → raised art | coins, magnets, badges, keychains, coasters | the picture is traced into smooth colour areas: follow the artwork or put it on a circle/rectangle, flat or raised top, magnet pocket, hang hole. An optional description lets Claude pick the options | free (Claude only for the description) |
 | Sculpted figure | animals, characters, figurines | an image-to-3D AI makes the shape from 1–4 photos; the app stands it up, scales it and cuts a flat base | see below |
 
-Sculpted figure engines. Everything happens in the app: the photos go to the service's API, and the model comes back into the app to refine by chat, test and print.
-- **TRELLIS or Hunyuan3D via fal.ai:** listed at about $0.02 and $0.16 per model. Paste a fal.ai key when the app asks (or in Settings).
-- **Meshy:** about 20 credits per model. Paste a Meshy key the same way.
-- **A model file you already have:** GLB, OBJ or STL.
+Sculpted figures use one provider, fal.ai, with one key. Everything happens in the app: the photos go to fal.ai's API,
+and the model comes back into the app to refine by chat, test and print. Pick a tier per model; the Generate button
+shows the cost. Prices are fal.ai's list prices for shape-only models (December 2026).
 
-Keys are kept in `data/settings.json` on this PC (or the FAL_KEY / MESHY_API_KEY environment variables) and are
-never sent to the browser. The services return shape only, so figures come out in one colour; paint colours
-in Bambu Studio if needed. The fal.ai and Meshy connections have only been tested against a stand-in server.
+| Tier | Model | Cost | Photos |
+|---|---|---|---|
+| Quick test | TRELLIS | $0.02 | several are combined |
+| Draft | Tripo H3.5 | $0.30 | first photo, or one try per photo |
+| Detailed | Tripo H3.5, detailed geometry | $0.45 | first photo, or one try per photo |
+| Best | Hunyuan 3D 3.6 | $0.60, $0.80 with extra views | front, then back, left, right |
+| Model file | a GLB, OBJ or STL you already have | free | kept as reference |
+
+The key is kept in `data/settings.json` on this PC (or the FAL_KEY environment variable) and is never sent to the
+browser. Only shape is bought, never textures, so figures come out in one colour; paint colours in Bambu Studio if
+needed. The fal.ai connection has only been tested against a stand-in server.
 
 ## The loop
 Generate → look → **talk to Claude about the model** (ask questions or ask for changes) → **Open in Bambu Studio**

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { askClaude } from "./llm.js";
 import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
-import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES } from "./sculpt.js";
+import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost } from "./sculpt.js";
 import * as store from "./store.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
@@ -166,12 +166,13 @@ async function sculpt(job, emit, signal) {
     candidates.push({ mesh: readMesh(Buffer.from(s.file.data, "base64"), s.file.name), label: s.file.name });
   } else {
     if (!ENGINES[s.engine]) throw new Error("pick a 3D engine");
-    const sets = s.perPhoto && images.length > 1 ? images.map((i) => [i]) : [images];
+    const e = ENGINES[s.engine];
+    const sets = s.perPhoto && e.multi !== "views" && images.length > 1 ? images.map((i) => [i]) : [images];
     for (const [k, set] of sets.entries()) {
       const tag = sets.length > 1 ? ` (photo ${k + 1} of ${sets.length})` : "";
-      emit({ type: "status", text: `Sending to ${ENGINES[s.engine].label}${tag}…` });
+      emit({ type: "status", text: `Sending to fal.ai: ${e.label}, about $${engineCost(s.engine, set.length).toFixed(2)}${tag}…` });
       const mesh = await generateShape(s.engine, set, { signal, onStatus: (t) => emit({ type: "status", text: t + tag }) });
-      candidates.push({ mesh, label: `${ENGINES[s.engine].label}${tag}` });
+      candidates.push({ mesh, label: `${e.label}${tag}` });
     }
   }
   let projectId = job.projectId, last;

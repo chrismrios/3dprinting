@@ -258,11 +258,26 @@ async function download(url, signal) {
   return readMesh(Buffer.from(await res.arrayBuffer()), new URL(url).pathname);
 }
 
+/** One provider (fal.ai), four price tiers. Shape only: colours come from the AMS, so no textures are bought.
+ *  price is fal.ai's list price per model in USD; extraViews is added when Best gets more than one photo. */
 export const ENGINES = {
-  trellis: { label: "TRELLIS (fal.ai)", key: "fal", cost: "about $0.02 per model" },
-  hunyuan: { label: "Hunyuan3D 2 (fal.ai)", key: "fal", cost: "about $0.16 per model" },
-  meshy: { label: "Meshy", key: "meshy", cost: "20 Meshy credits per model" },
+  test: { label: "Quick test · TRELLIS", price: 0.02, multi: "combine",
+    note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier." },
+  draft: { label: "Draft · Tripo H3.5", price: 0.3, multi: "first",
+    note: "Clean, solid shape from one photo. Good default for toys and simple figures." },
+  detailed: { label: "Detailed · Tripo H3.5", price: 0.45, multi: "first",
+    note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges." },
+  best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, extraViews: 0.2, multi: "views",
+    note: "Top quality. Extra photos are used as views: photo 1 front, then back, left, right." },
 };
+/** What a job will cost: one model, or one per photo when perPhoto is set on a single-photo tier. */
+export function engineCost(engine, photos, perPhoto) {
+  const e = ENGINES[engine];
+  if (!e) return 0;
+  const runs = perPhoto && e.multi !== "views" && photos > 1 ? photos : 1;
+  return runs * (e.price + (e.multi === "views" && photos > 1 ? e.extraViews : 0));
+}
+const VIEWS = ["back", "left", "right"];
 
 /** fal.ai queue API: submit, poll, fetch the result. */
 async function fal(model, input, { signal, onStatus }) {
@@ -286,33 +301,24 @@ async function fal(model, input, { signal, onStatus }) {
   return url;
 }
 
-async function meshy(images, { signal, onStatus }) {
-  const key = apiKey("meshy");
-  if (!key) throw new Error("add your Meshy key in Settings first");
-  const root = process.env.MESHY_BASE_URL || "https://api.meshy.ai/openapi/v1";
-  const path = images.length > 1 ? "multi-image-to-3d" : "image-to-3d";
-  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-  const body = images.length > 1 ? { image_urls: images.map(dataUrl) } : { image_url: dataUrl(images[0]) };
-  const { result: id } = await fetchJson(`${root}/${path}`, { method: "POST", headers, body: JSON.stringify({ ...body, should_texture: false }) }, signal);
-  for (let i = 0; i < 400; i++) {
-    const task = await fetchJson(`${root}/${path}/${encodeURIComponent(id)}`, { headers }, signal);
-    onStatus?.(`Meshy ${String(task.status).toLowerCase()} ${task.progress ?? 0}%`);
-    if (task.status === "SUCCEEDED") return task.model_urls?.glb || task.model_urls?.stl || findModelUrl(task.model_urls);
-    if (["FAILED", "CANCELED"].includes(task.status)) throw new Error(`Meshy: ${task.task_error?.message || task.status}`);
-    await sleep(+process.env.MESHY_POLL_MS || 5000, signal);
+/** The fal.ai request for each tier. Exported for the tests. */
+export function falRequest(engine, images) {
+  const [front, ...rest] = images.map(dataUrl);
+  if (engine === "test") return rest.length ? ["fal-ai/trellis/multi", { image_urls: [front, ...rest] }] : ["fal-ai/trellis", { image_url: front }];
+  if (engine === "draft" || engine === "detailed")
+    return ["tripo3d/h3.5/image-to-3d", { image_url: front, texture: false, pbr: false, geometry_quality: engine === "detailed" ? "detailed" : "standard" }];
+  if (engine === "best") {
+    const input = { image_url: front, generate_type: "Geometry" };
+    if (rest.length) input.view_images = rest.slice(0, VIEWS.length).map((image_url, i) => ({ view: VIEWS[i], image_url }));
+    return ["hunyuan-3d/v3.6/image-to-3d", input];
   }
-  throw new Error("Meshy did not finish in time");
+  throw new Error(`unknown 3D engine ${engine}`);
 }
 
 /** Makes a mesh from one or more photos of the same object. */
 export async function generateShape(engine, images, opts) {
   if (!images.length) throw new Error("add at least one photo");
-  let url;
-  if (engine === "trellis") url = await fal(images.length > 1 ? "fal-ai/trellis/multi" : "fal-ai/trellis",
-    images.length > 1 ? { image_urls: images.map(dataUrl) } : { image_url: dataUrl(images[0]) }, opts);
-  else if (engine === "hunyuan") url = await fal("fal-ai/hunyuan3d/v2", { input_image_url: dataUrl(images[0]), textured_mesh: false }, opts);
-  else if (engine === "meshy") url = await meshy(images, opts);
-  else throw new Error(`unknown 3D engine ${engine}`);
+  const url = await fal(...falRequest(engine, images), opts);
   opts.onStatus?.("Downloading the model…");
   return download(url, opts.signal);
 }
