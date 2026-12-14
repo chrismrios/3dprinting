@@ -120,7 +120,7 @@ function cost(tier, photos, perPhoto, color) {
 async function loadSpending() {
   let s;
   try { s = await api("spending"); } catch { return; }
-  const money = (n) => `${n.toFixed(2)}`;
+  const money = (n) => "$" + n.toFixed(2);
   const parts = [];
   if (s.balance !== null) parts.push(`fal balance ${money(s.balance)}`);
   if (s.runs) parts.push(`spent here ${money(s.total)} on ${s.runs} model${s.runs === 1 ? "" : "s"} (list prices)`);
