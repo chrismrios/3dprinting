@@ -330,9 +330,12 @@ test("sculpt color: a textured model is painted in its own colors and the 3MF ca
   assert.ok(shades.some(([r, , b]) => r > 150 && b < 90) && shades.some(([r, , b]) => b > 150 && r < 90), JSON.stringify(part.palette));
   // Each half of the ball takes its own color.
   const P = part.positions, T = part.triangles, side = { 1: [0, 0], 2: [0, 0] };
-  for (let t = 0; t < T.length; t += 3) { const x = (P[T[t] * 3] + P[T[t + 1] * 3] + P[T[t + 2] * 3]) / 3; side[part.paint[t / 3]][x > 0 ? 1 : 0]++; }
+  const area = (t) => { const [a, b, c] = [T[t], T[t + 1], T[t + 2]].map((v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]);
+    const u = [0, 1, 2].map((k) => b[k] - a[k]), w = [0, 1, 2].map((k) => c[k] - a[k]);
+    return Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2; };
+  for (let t = 0; t < T.length; t += 3) { const x = (P[T[t] * 3] + P[T[t + 1] * 3] + P[T[t + 2] * 3]) / 3; side[part.paint[t / 3]][x > 0 ? 1 : 0] += area(t); }
   const pure = Object.values(side).map(([neg, pos]) => Math.max(neg, pos) / (neg + pos));
-  assert.ok(pure.every((f) => f > 0.85), JSON.stringify(side)); // a coarse ball: the border band is a big share
+  assert.ok(pure.every((f) => f > 0.9), JSON.stringify(side)); // by area: each half is its own color
   assert.equal(openEdges(part), 0);
   assert.ok(r.checks.some((c) => c.text === "Uses 2 colors"), JSON.stringify(r.checks));
   const zip = unzipSync(write3MF(r.parts, "ball"));

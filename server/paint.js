@@ -61,7 +61,7 @@ export function pointGrid(P, cell) {
 // ---------- reducing to a few printable colors ----------
 
 const toLinear = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-function lab([r, g, b]) {
+export function lab([r, g, b]) {
   const [R, G, B] = [r, g, b].map(toLinear);
   const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
   const x = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047), y = f(0.2126 * R + 0.7152 * G + 0.0722 * B), z = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
@@ -120,6 +120,8 @@ function lloyd(pts, centres, rounds = 20) {
 }
 // Colors closer than SAME (after discounting shading, see paintOf) are one paint.
 const SAME = 20 ** 2, NEAR = 10;
+// Farther than this from every paint, a color belongs to none of them (see reduceColors).
+const UNSURE = 22 ** 2;
 
 /** A color that sits between two chosen paints is their blend, not a paint of its own: soft edges where orange meets
  *  white, or shading, read as a light brown that is in neither the photo nor the object. */
@@ -135,7 +137,7 @@ function isBlend(c, centres) {
 }
 
 /** The distinct paints among binned points, at most `count`: centres in paintOf space. */
-function findPaints(pts, count) {
+function findPaints(pts, count, { blends = false } = {}) {
   const total = pts.reduce((s, p) => s + p.w, 0);
   // A color's support is the area painted close to it, so a feature spread over many shades (a nose in shadow) counts.
   const cellOf = (c) => c.map((v) => Math.floor(v / NEAR));
@@ -153,7 +155,7 @@ function findPaints(pts, count) {
   let centres = [(pool.length ? pool : pts).reduce((a, b) => (b.support > a.support ? b : a)).c];
   for (let round = 0; round < 10 && centres.length < count; round++) {
     let best = null, bs = 0;
-    for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs && !isBlend(p.c, centres)) { bs = d * Math.sqrt(p.support); best = p; } }
+    for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs && (blends || !isBlend(p.c, centres))) { bs = d * Math.sqrt(p.support); best = p; } }
     if (!best) break;
     centres = lloyd(pts, [...centres, best.c]);
     for (let i = 0; i < centres.length; i++)
@@ -236,10 +238,48 @@ export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = 
     centres = keep.map((i) => centres[i]);
     shades = keep.map((i) => use[i].rgb);
   } else centres = findPaints(pts, count);
-  const label = Int32Array.from(labs, (c) => nearestCentre(c, centres)[0]);
+  const label = new Int32Array(n), unsure = new Uint8Array(n);
+  // The model's own distinct colors, blends included: any far from every paint (a tan tongue when only orange,
+  // white and black print) marks a patch that has no paint of its own.
+  const ownAll = findPaints(pts, count + 2, { blends: true });
+  if (process.env.PAINT_DEBUG) console.error("own", JSON.stringify(ownAll.map((c) => [c.map((v) => +v.toFixed(1)), +Math.sqrt(nearestCentre(c, centres)[1]).toFixed(1)])), "paints", JSON.stringify(centres.map((c) => c.map((v) => +v.toFixed(1)))));
+  const own = ownAll.filter((c) => nearestCentre(c, centres)[1] > 15 ** 2);
+  const all = [...centres, ...own];
+  labs.forEach((c, t) => { const k = nearestCentre(c, all)[0]; unsure[t] = k >= centres.length ? 1 : 0; label[t] = unsure[t] ? nearestCentre(c, centres)[0] : k; });
+  // Also unsure: clearly more (or less) colorful than its paint usually is, as a pink tongue next to orange fur is.
+  const raw = colors.map((c) => lab(c)), ab = centres.map(() => [0, 0, 0]);
+  raw.forEach((c, t) => { if (unsure[t]) return; const m = ab[label[t]]; m[0] += c[1] * area[t]; m[1] += c[2] * area[t]; m[2] += area[t]; });
+  raw.forEach((c, t) => { const m = ab[label[t]], da = c[1] - m[0] / (m[2] || 1), db = c[2] - m[1] / (m[2] || 1); if (da * da + db * db > 18 ** 2) unsure[t] = 1; });
+  const adj = neighbours(T);
+  // A patch whose color is none of the paints (a tongue or a shine when that color was left out) goes over whole
+  // to one paint; deciding triangle by triangle would split it into a ragged mix. It goes to the paint it borders
+  // most, unless a smaller accent paint (a nose, a mouth) has a good share of its border: shines and tongues belong
+  // to features, not to the body color.
+  const paintArea = centres.map(() => 0);
+  for (let t = 0; t < n; t++) if (!unsure[t]) paintArea[label[t]] += area[t];
+  const seen = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    if (!unsure[s] || seen[s]) continue;
+    const stack = [s], members = [], votes = new Map();
+    seen[s] = 1;
+    while (stack.length) {
+      const t = stack.pop();
+      members.push(t);
+      for (const o of adj[t]) {
+        if (unsure[o]) { if (!seen[o]) { seen[o] = 1; stack.push(o); } }
+        else votes.set(label[o], (votes.get(label[o]) || 0) + 1);
+      }
+    }
+    if (!votes.size) continue;
+    const all = [...votes.values()].reduce((x, y) => x + y, 0);
+    const most = [...votes].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
+    const accent = [...votes].filter(([k, v]) => v >= 0.3 * all && paintArea[k] < 0.1 * total).sort((x, y) => paintArea[x[0]] - paintArea[y[0]])[0];
+    const to = accent ? accent[0] : most;
+    for (const t of members) label[t] = to;
+  }
+  if (process.env.PAINT_DEBUG) console.error("unsure share", (area.reduce((s, a, t) => s + (unsure[t] ? a : 0), 0) / total).toFixed(4));
 
   const first = Int32Array.from(label);
-  const adj = neighbours(T);
   // Smooth ragged borders: a triangle whose neighbours mostly agree on another color takes it.
   for (let pass = 0; pass < 3; pass++)
     for (let t = 0; t < n; t++) {
@@ -285,4 +325,80 @@ export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = 
   const slot = new Map(order.map((k, i) => [k, i + 1]));
   const palette = Object.fromEntries(order.map((k, i) => [i + 1, shades ? shades[k] : hex(acc[k].rgb.map((v) => v / acc[k].w))]));
   return { paint: Array.from(label, (l) => slot.get(l)), palette };
+}
+
+/**
+ * Smooth color borders. Per-triangle paint can only follow triangle edges, which prints as a sawtooth. Here each
+ * vertex gets a smoothed share of every paint around it, and triangles that straddle a border are cut where two
+ * paints' shares are equal, so borders run as smooth curves through the triangles. Cut points sit on shared edges
+ * and are made once per edge, so the surface stays closed. Returns { positions, triangles, paint }.
+ */
+export function smoothBorders({ positions, triangles }, paint, slots, { radiusMm = 1.2 } = {}) {
+  const P = Array.from(positions), T = triangles, nv = P.length / 3, nt = T.length / 3, ns = slots.length;
+  // Smoothing spreads about one edge per sqrt(pass): enough passes to smooth over radiusMm on this mesh.
+  let edge = 0;
+  for (let t = 0; t < nt; t++) { const a = T[t * 3] * 3, b = T[t * 3 + 1] * 3; edge += Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]); }
+  const passes = Math.max(1, Math.min(12, Math.round((radiusMm / (edge / nt || 1)) ** 2)));
+  const index = new Map(slots.map((s, i) => [s, i]));
+  // 1. Each vertex: area-weighted share of each paint among its triangles.
+  const score = new Float64Array(nv * ns), wsum = new Float64Array(nv);
+  for (let t = 0; t < nt; t++) {
+    const a = triangleArea(P, T, t), k = index.get(paint[t]);
+    for (let j = 0; j < 3; j++) { const v = T[t * 3 + j]; score[v * ns + k] += a; wsum[v] += a; }
+  }
+  for (let v = 0; v < nv; v++) if (wsum[v]) for (let k = 0; k < ns; k++) score[v * ns + k] /= wsum[v];
+  // 2. Smooth the shares over the surface so the borders they define are curves, not steps.
+  const nbr = Array.from({ length: nv }, () => []);
+  for (let t = 0; t < nt; t++) for (let j = 0; j < 3; j++) { const a = T[t * 3 + j], b = T[t * 3 + ((j + 1) % 3)]; nbr[a].push(b); nbr[b].push(a); }
+  let cur = score;
+  for (let pass = 0; pass < passes; pass++) {
+    const next = new Float64Array(cur.length);
+    for (let v = 0; v < nv; v++) {
+      const list = nbr[v];
+      for (let k = 0; k < ns; k++) {
+        let s = 0;
+        for (const o of list) s += cur[o * ns + k];
+        next[v * ns + k] = list.length ? 0.5 * cur[v * ns + k] + (0.5 * s) / list.length : cur[v * ns + k];
+      }
+    }
+    cur = next;
+  }
+  const win = new Int32Array(nv);
+  for (let v = 0; v < nv; v++) { let b = 0; for (let k = 1; k < ns; k++) if (cur[v * ns + k] > cur[v * ns + b]) b = k; win[v] = b; }
+  // 3. Cut straddling triangles where the two winning paints' shares cross.
+  const cut = new Map();
+  const edgePoint = (a, b) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let i = cut.get(key);
+    if (i !== undefined) return i;
+    const [u, w] = a < b ? [a, b] : [b, a], ka = win[u], kb = win[w];
+    const d0 = cur[u * ns + ka] - cur[u * ns + kb], d1 = cur[w * ns + ka] - cur[w * ns + kb];
+    const t = Math.min(0.9, Math.max(0.1, d0 - d1 > 1e-12 ? d0 / (d0 - d1) : 0.5));
+    i = P.length / 3;
+    for (let k = 0; k < 3; k++) P.push(P[u * 3 + k] + (P[w * 3 + k] - P[u * 3 + k]) * t);
+    cut.set(key, i);
+    return i;
+  };
+  const out = [], outPaint = [];
+  const add = (a, b, c, k) => { out.push(a, b, c); outPaint.push(slots[k]); };
+  for (let t = 0; t < nt; t++) {
+    const [a, b, c] = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]], [wa, wb, wc] = [win[a], win[b], win[c]];
+    if (wa === wb && wb === wc) { add(a, b, c, wa); continue; }
+    if (wa !== wb && wb !== wc && wa !== wc) {
+      // Three paints meet: each corner keeps the part nearest it, up to the edge cuts and the centre.
+      const ab = edgePoint(a, b), bc = edgePoint(b, c), ca = edgePoint(c, a), m = P.length / 3;
+      for (let k = 0; k < 3; k++) P.push((P[a * 3 + k] + P[b * 3 + k] + P[c * 3 + k]) / 3);
+      add(a, ab, m, wa); add(a, m, ca, wa);
+      add(b, bc, m, wb); add(b, m, ab, wb);
+      add(c, ca, m, wc); add(c, m, bc, wc);
+      continue;
+    }
+    // Two paints: rotate so the odd corner comes first, then cut its two edges.
+    let [x, y, z] = wa !== wb && wa !== wc ? [a, b, c] : wb !== wa && wb !== wc ? [b, c, a] : [c, a, b];
+    const xy = edgePoint(x, y), zx = edgePoint(z, x);
+    add(x, xy, zx, win[x]);
+    add(xy, y, z, win[y]);
+    add(xy, z, zx, win[y]);
+  }
+  return { positions: P, triangles: out, paint: outPaint };
 }

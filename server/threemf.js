@@ -3,6 +3,16 @@
 import { readFileSync } from "node:fs";
 import { zipSync, strToU8 } from "fflate";
 import { BED } from "./mesh.js";
+import { lab } from "./paint.js";
+
+/** Purge (mm³) to change from one filament color to another. Like Bambu Studio's own calculation it depends on the
+ *  pair: a lighter color after a darker one needs much more than the reverse, and a change of hue needs some. */
+export function flushVolume(from, to) {
+  const rgb = (h) => [1, 3, 5].map((k) => parseInt(String(h).slice(k, k + 2), 16) || 0);
+  const [L1, a1, b1] = lab(rgb(from)), [L2, a2, b2] = lab(rgb(to));
+  const lighter = Math.max(0, L2 - L1), hue = Math.hypot(a2 - a1, b2 - b1);
+  return Math.round(Math.min(600, 110 + 5 * lighter + 1.8 * hue));
+}
 
 const esc = (s) => String(s).replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]);
 
@@ -28,7 +38,7 @@ function projectSettings(colors, supports) {
     filament_multi_colour: colors,
     default_filament_colour: colors.map(() => ""),
     filament_map: colors.map(() => "1"),
-    flush_volumes_matrix: colors.flatMap((_, i) => colors.map((__, j) => (i === j ? "0" : "280"))),
+    flush_volumes_matrix: colors.flatMap((from, i) => colors.map((to, j) => (i === j ? "0" : String(flushVolume(from, to))))),
     flush_volumes_vector: colors.flatMap(() => ["140", "140"]),
     // The template's tower sits at y=220; with 4 colors it grows past the back of the bed and slicing fails.
     wipe_tower_x: ["15"],

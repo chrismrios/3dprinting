@@ -2,7 +2,7 @@
 // stood upright, scaled, given a flat base and checked. The services only make the shape.
 import earcut from "earcut";
 import { MeshoptSimplifier } from "meshoptimizer";
-import { decodeImage, sample, pointGrid, reduceColors, photoPaints } from "./paint.js";
+import { decodeImage, sample, pointGrid, reduceColors, photoPaints, smoothBorders } from "./paint.js";
 import { isSolid, ensureSolid } from "./solid.js";
 export { photoPaints };
 import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
@@ -393,7 +393,11 @@ export function buildSculpt(src, input) {
       colors.push(i < 0 ? [216, 216, 216] : [src.colors[i * 3], src.colors[i * 3 + 1], src.colors[i * 3 + 2]]);
     }
     const { paint: slots, palette } = reduceColors(part, colors, params.colors, { photo: src.photoPaints || [] });
-    Object.assign(part, { paint: slots, palette, color: palette[1] });
+    // Borders cut as smooth curves through the triangles, not along their jagged edges.
+    const smooth = smoothBorders(part, slots, Object.keys(palette).map(Number));
+    if (isSolid(smooth)) Object.assign(part, { positions: smooth.positions, triangles: smooth.triangles, paint: smooth.paint });
+    else Object.assign(part, { paint: slots });
+    Object.assign(part, { palette, color: palette[1] });
     notes.push({ level: "ok", text: `Painted in ${Object.keys(palette).length} color${Object.keys(palette).length > 1 ? "s" : ""}${src.photoPaints?.length ? ", matched to your photos" : " from the model's own colors"}: ${Object.values(palette).join(", ")}. Load matching spools in the AMS` });
   }
   const checks = checkPrintability([part]).filter((c) => !/watertight/.test(c.text));
