@@ -8,7 +8,8 @@ import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as store from "./store.js";
 import { generate } from "./generate.js";
-import { ENGINES } from "./sculpt.js";
+import { ENGINES, falBalance } from "./sculpt.js";
+import { spendEstimate } from "./generate.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json" };
@@ -79,6 +80,10 @@ async function api(req, res, path) {
   const [a, id, b, n, c] = parts;
   const m = req.method;
   if (a === "settings" && m === "GET") return send(res, 200, { ...store.publicSettings(), engines: ENGINES });
+  if (a === "spending" && m === "GET") {
+    const entries = store.spending(spendEstimate);
+    return send(res, 200, { total: entries.reduce((s, e) => s + e.cost, 0), runs: entries.length, balance: await falBalance(), recent: entries.slice(-20).reverse() });
+  }
   if (a === "settings" && m === "PUT") return send(res, 200, { ...store.saveSettings(await body(req)), engines: ENGINES });
   if (a === "projects") {
     if (!id && m === "GET") return send(res, 200, store.listProjects());

@@ -25,6 +25,30 @@ function dir(id, n) {
   return join(PROJECTS, id, `v${+n}`);
 }
 
+// ---------- spending on paid 3D generation ----------
+// A log of every paid fal.ai run at fal's list price, kept apart from the models so deleting one does not hide its cost.
+const SPENDING = join(DATA, "spending.json");
+/** All entries; the first read rebuilds them from the models already made (their tier and color are recorded). */
+export function spending(estimate) {
+  if (existsSync(SPENDING)) return readJson(SPENDING);
+  const entries = [];
+  for (const p of listProjects()) for (const v of getProject(p.id).versions) {
+    if (!v.engine || v.engine === "import") continue;
+    const color = / with colou?r/.test(v.summary || ""), photos = images(p.id, v.n).filter((i) => i.view !== "skip").length;
+    // Several versions of one model are tries of one job (one per photo) or chat changes (free): only tries cost.
+    if (v.parent || (v.n > 1 && !/^Shape from/.test(v.summary || ""))) continue;
+    entries.push({ at: v.created, engine: v.engine, color, cost: estimate(v.engine, photos, color), projectId: p.id, name: p.name, rebuilt: true });
+  }
+  entries.sort((a, b) => a.at.localeCompare(b.at));
+  writeJson(SPENDING, entries);
+  return entries;
+}
+export function addSpend(entry, estimate) {
+  const entries = spending(estimate);
+  entries.push({ at: new Date().toISOString(), ...entry });
+  writeJson(SPENDING, entries);
+}
+
 export function getSettings() {
   const p = join(DATA, "settings.json");
   return existsSync(p) ? { ...DEFAULT_SETTINGS, ...readJson(p) } : { ...DEFAULT_SETTINGS };

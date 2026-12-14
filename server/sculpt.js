@@ -467,6 +467,19 @@ export function viewSet(images) {
   return { front: front.img, views: views.map(({ img, view }) => ({ img, view })) };
 }
 
+/** The fal.ai account's remaining credit in dollars (what fal itself reports), or null if unavailable. */
+export async function falBalance() {
+  const key = apiKey("fal");
+  if (!key) return null;
+  try {
+    const res = await fetch(process.env.FAL_BALANCE_URL || "https://rest.alpha.fal.ai/billing/user_balance", { headers: { Authorization: `Key ${key}` }, signal: AbortSignal.timeout(8000) });
+    const n = res.ok ? +(await res.text()) : NaN;
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 /** fal.ai queue API: submit, poll, fetch the result. */
 async function fal(model, input, { signal, onStatus }) {
   const key = apiKey("fal");

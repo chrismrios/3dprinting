@@ -128,7 +128,7 @@ function save(job, result, kind, extra = {}) {
   const projectId = job.projectId || store.createProject(job.name || job.prompt || "Untitled", kind).id;
   const v = store.addVersion(projectId, {
     mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null,
-    summary: result.summary || "", checks: result.checks, engine: extra.engine || null,
+    summary: result.summary || "", checks: result.checks, engine: extra.engine || null, ...(extra.cost !== undefined && { cost: extra.cost }),
   }, { parts: result.parts, png: result.png, script: result.script, images: job.images, source: result.source, params: result.params });
   return { ...v, projectId };
 }
@@ -157,6 +157,12 @@ async function relief(job, emit, signal) {
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 
+/** List-price estimate of a past run from what its version recorded. */
+export function spendEstimate(engine, photos, color) {
+  const views = ENGINES[engine]?.multi === "views" ? Math.min(3, Math.max(0, photos - 1)) : 0;
+  return engineCost(engine, Math.max(1, photos), false, color, views);
+}
+
 async function sculpt(job, emit, signal) {
   const s = job.sculpt || {}, images = (job.images || []).filter((i) => i.view !== "skip");
   const params = sculptParams(s.params);
@@ -178,7 +184,9 @@ async function sculpt(job, emit, signal) {
         if (list.length > 1) notes.push({ level: "ok", text: `Tripo used ${list.length} photos: ${["front", "left side", "back", "right side"].slice(0, list.length).join(", ")}` });
         if (unused.length) notes.push({ level: "warn", text: `Tripo takes photos in the order front, left side, back, right side with none missing, so it did not use your ${unused.join(" and ")} photo. Add a Left side photo, or use Blend or Best, which take any sides` });
       }
-      candidates.push({ mesh, notes, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
+      const cost = engineCost(s.engine, set.length, false, s.color, e.multi === "views" ? viewSet(set).views.length : 0);
+      store.addSpend({ engine: s.engine, color: !!s.color, cost, name: job.name || "Figure" }, spendEstimate);
+      candidates.push({ mesh, notes, cost, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
     }
   }
   // The photos' own colors, kept with the model so painting (now or after a chat change) matches them.
@@ -190,7 +198,7 @@ async function sculpt(job, emit, signal) {
     const built = buildSculpt(c.mesh, params);
     if (c.notes?.length) built.checks.push(...c.notes);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
-    last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine });
+    last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine, cost: c.cost });
     projectId = last.projectId;
   }
   emit({ type: "done", projectId, n: last.n });

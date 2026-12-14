@@ -195,6 +195,7 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   const fake = createServer(async (req, res) => {
     const port = fake.address().port;
     if (req.url === "/model.glb") return res.end(glb);
+    if (req.url === "/balance") return res.end("12.5");
     res.setHeader("Content-Type", "application/json");
     if (req.method === "POST") {
       let body = ""; for await (const c of req) body += c;
@@ -221,7 +222,25 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   assert.ok(Math.abs(b.size[0] - 20) < 0.01 && Math.abs(b.size[1] - 40) < 0.01, b.size.join()); // upright: 10x20 footprint scaled x2
   assert.ok(r.checks.some((c) => /^Watertight/.test(c.text)), JSON.stringify(r.checks));
   assert.ok(volume(r.parts[0]) > 0);
+
+  // Through the app: the run is logged at list price, and fal's balance is reported as fal gives it.
+  process.env.FAL_BALANCE_URL = `http://127.0.0.1:${fake.address().port}/balance`;
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const before = await (await fetch(base + "/api/spending")).json();
+  const job = { name: "Spend", mode: "sculpt", images: [{ ...img, view: "front" }], sculpt: { engine: "draft", color: true, params: { heightMm: 40 } } };
+  const { id } = await (await fetch(base + "/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) })).json();
+  const events = await (await fetch(`${base}/api/jobs/${id}`)).text();
+  assert.match(events, /"type":"done"/, events.slice(-400));
+  const after = await (await fetch(base + "/api/spending")).json();
+  assert.equal(after.balance, 12.5);
+  assert.equal(after.runs, before.runs + 1);
+  near0(after.total - before.total, 0.4); // Draft with color
+  assert.equal(after.recent[0].name, "Spend");
   delete process.env.FAL_KEY;
+  delete process.env.FAL_BALANCE_URL;
 });
 
 const near0 = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);

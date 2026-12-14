@@ -116,6 +116,22 @@ function cost(tier, photos, perPhoto, color) {
   return runs * ((color ? tier.colorPrice : tier.price) + views);
 }
 
+/** fal balance (fal's own figure) and what the app has spent (fal's list prices for each run it made). */
+async function loadSpending() {
+  let s;
+  try { s = await api("spending"); } catch { return; }
+  const money = (n) => `${n.toFixed(2)}`;
+  const parts = [];
+  if (s.balance !== null) parts.push(`fal balance ${money(s.balance)}`);
+  if (s.runs) parts.push(`spent here ${money(s.total)} on ${s.runs} model${s.runs === 1 ? "" : "s"} (list prices)`);
+  $("#spendLine").textContent = parts.join(" · ");
+  $("#spendLine").hidden = !parts.length;
+  $("#spendBox").hidden = !s.runs && s.balance === null;
+  $("#spendBox").replaceChildren(
+    el("p", { textContent: `${parts.join(" · ")}. The balance is what fal reports; the spending adds up fal's list price for each model generated here, so it can differ slightly from fal's bill.` }),
+    el("ul", {}, ...s.recent.map((e) => el("li", { textContent: `${new Date(e.at).toLocaleDateString()} · ${e.name || e.engine} · ${state.settings?.engines?.[e.engine]?.label || e.engine}${e.color ? " with color" : ""} · ${money(e.cost)}` }))));
+}
+
 async function loadSettings() {
   state.settings = await api("settings");
   const s = state.settings, keep = $("#engine").value || "draft";
@@ -277,7 +293,7 @@ $("#createForm").onsubmit = guard(async (event) => {
     Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map(async (p) => ({ ...(await asImage(p.file, 1024)), ...(p.view && { view: p.view }) }))) });
     job.name ||= state.pics[0]?.file.name.replace(/\.\w+$/, "") || "Figure";
   }
-  const done = await run(job);
+  const done = await run(job).finally(loadSpending);
   await openProject(done.projectId, done.n);
 });
 
@@ -349,6 +365,7 @@ $("#settingsBtn").onclick = () => {
   $("#bambuPath").value = state.settings.bambuPath;
   $("#falKey").value = "";
   $("#falKey").placeholder = state.settings.fal ? "saved" : "not set";
+  loadSpending();
   $("#settings").showModal();
 };
 $("#settings").onclose = guard(async () => {
@@ -362,5 +379,6 @@ setKind("design");
 guard(async () => {
   await loadSettings();
   await loadLibrary();
+  loadSpending();
   if (location.hash.length > 1) await openProject(location.hash.slice(1));
 })();
