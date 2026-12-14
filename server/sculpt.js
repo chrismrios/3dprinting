@@ -230,7 +230,7 @@ export function buildSculpt(src, input) {
     notes.push(closed ? { level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` }
       : { level: "warn", text: "The bottom was sliced flat, but the model has gaps so the base is not fully closed; Bambu Studio usually repairs this" });
   }
-  const part = { name: "figure", slot: 1, color: params.color, ...mesh };
+  const part = { name: "figure", slot: 1, color: params.color, supports: true, ...mesh };
   seat([part]);
   // Generated meshes often have small gaps; say so once, in plain words.
   const checks = checkPrintability([part]).filter((c) => !/^Not watertight/.test(c.text));

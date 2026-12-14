@@ -13,7 +13,7 @@ function meshXml({ positions: P, triangles: T }) {
   return `<mesh><vertices>${v.join("")}</vertices><triangles>${t.join("")}</triangles></mesh>`;
 }
 
-function projectSettings(colours) {
+function projectSettings(colours, supports) {
   const n = colours.length;
   const settings = JSON.parse(readFileSync(new URL(`../templates/p2s-${n}.json`, import.meta.url), "utf8"));
   return JSON.stringify({
@@ -27,6 +27,8 @@ function projectSettings(colours) {
     // The template's tower sits at y=220; with 4 colours it grows past the back of the bed and slicing fails.
     wipe_tower_x: ["15"],
     wipe_tower_y: ["140"],
+    // Sculpted figures have chins, bellies and tails that start in mid-air: tree supports.
+    ...(supports && { enable_support: "1", support_type: "tree(auto)" }),
   }, null, 1);
 }
 
@@ -53,6 +55,6 @@ ${parts.map((p, i) => `<part id="${i + 1}" subtype="normal_part"><metadata key="
     "_rels/.rels": strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     "3D/3dmodel.model": strToU8(model),
     "Metadata/model_settings.config": strToU8(settings),
-    "Metadata/project_settings.config": strToU8(projectSettings(colours)),
+    "Metadata/project_settings.config": strToU8(projectSettings(colours, parts.some((p) => p.supports))),
   }));
 }
