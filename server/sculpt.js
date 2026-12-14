@@ -425,7 +425,7 @@ export const ENGINES = {
   test: { label: "Quick test · TRELLIS", price: 0.02, colourPrice: 0.02, multi: "combine",
     note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier." },
   draft: { label: "Draft · Tripo H3.5", price: 0.3, colourPrice: 0.4, multi: "first",
-    note: "Clean, solid shape from one photo. Good default for toys and simple figures." },
+    note: "Clean, solid shape from the photo marked Front. Good default for toys and simple figures." },
   detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colourPrice: 0.55, multi: "first",
     note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges." },
   best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, colourPrice: 1.4, extraViews: 0.2, colourExtraViews: 0.6, multi: "views",

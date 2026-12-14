@@ -158,7 +158,7 @@ async function relief(job, emit, signal) {
 }
 
 async function sculpt(job, emit, signal) {
-  const s = job.sculpt || {}, images = job.images || [];
+  const s = job.sculpt || {}, images = (job.images || []).filter((i) => i.view !== "skip");
   const params = sculptParams(s.params);
   const candidates = [];
   if (s.engine === "import") {

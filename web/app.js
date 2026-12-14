@@ -68,14 +68,15 @@ function setKind(kind) {
 }
 function updateEngine() {
   const engine = $("#engine").value, tier = state.settings?.engines?.[engine];
-  const connected = !tier || state.settings?.fal, photos = state.pics.length;
+  const connected = !tier || state.settings?.fal, photos = state.pics.filter((p) => p.view !== "skip").length;
   $("#engineNote").textContent = tier ? tier.note : "Free. Use a GLB, OBJ or STL you already have; the photos are kept as reference for Claude.";
   $("#connectBox").hidden = connected;
   $("#importBox").hidden = engine !== "import";
   $("#perPhotoBox").hidden = !tier || tier.multi === "views" || !connected;
   $("#colourBox").hidden = !tier || !connected;
-  const best = state.kind === "sculpt" && tier?.multi === "views";
-  if (best) state.pics.forEach((p, i) => (p.view ||= i === 0 ? "front" : i === 1 ? "back" : "skip"));
+  // Every photo of a figure says which side it shows: Best builds from all of them, the other tiers use the Front one.
+  const tagging = state.kind === "sculpt" && !!tier;
+  if (tagging) state.pics.forEach((p, i) => (p.view ||= i === 0 ? "front" : i === 1 ? "back" : "skip"));
   const colour = !!tier && $("#colour").checked;
   if (tier) {
     const extra = cost(tier, photos, false, true) - cost(tier, photos, false, false);
@@ -84,10 +85,9 @@ function updateEngine() {
   const sculpt = state.kind === "sculpt";
   $("#createBtn").hidden = sculpt && !connected;
   $("#createBtn").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked, colour).toFixed(2)}` : "Generate";
-  // Best builds from views of the object: each photo says which side it shows.
   [...$("#picList").children].forEach((span, i) => {
     span.querySelector("select")?.remove();
-    if (!best) return;
+    if (!tagging) return;
     const pic = state.pics[i];
     const pick = el("select", { title: "Which side of the object this photo shows", onchange: () => { pic.view = pick.value; updateEngine(); } },
       ...VIEW_CHOICES.map(([v, label]) => el("option", { value: v, textContent: label })));
