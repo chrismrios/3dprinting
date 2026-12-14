@@ -1,4 +1,5 @@
 import { createViewer } from "./viewer.js";
+import { thumbImage } from "./thumbs.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -140,7 +141,7 @@ async function loadLibrary() {
   $("#library").replaceChildren(...list.map((p) => el("li", {
     className: p.id === state.project?.id ? "on" : "",
     onclick: guard(() => openProject(p.id)),
-  }, el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
+  }, p.latest ? thumbImage(p, "libthumb") : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
   el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })),
   el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }))));
 }

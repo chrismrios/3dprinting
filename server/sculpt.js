@@ -44,7 +44,7 @@ export function parseGLB(buf) {
   const images = new Map();
   const texture = (i) => {
     if (!images.has(i)) {
-      const tex = json.textures?.[i], img = json.images?.[tex?.source], view = json.bufferViews?.[img?.bufferView];
+      const tex = json.textures?.[i], img = json.images?.[tex?.source ?? tex?.extensions?.EXT_texture_webp?.source], view = json.bufferViews?.[img?.bufferView];
       let decoded = null;
       try { if (view) decoded = decodeImage(bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength), img.mimeType); } catch { decoded = null; }
       images.set(i, decoded);

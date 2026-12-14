@@ -11,7 +11,7 @@ export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
 const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "" };
 const MAX_UNDO = 15;
-const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "script.sculta", "images.json", "source.json.gz"];
+const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz"];
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 function writeJson(path, value) {
@@ -68,7 +68,7 @@ export function listProjects() {
     .map((id) => {
       const { versions, ...p } = getProject(id);
       const last = versions.at(-1);
-      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
+      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !last?.hasPreview && !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
     })
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }
@@ -112,6 +112,7 @@ export function replaceVersion(id, n, change, data) {
   mkdirSync(keep, { recursive: true });
   for (const f of VERSION_FILES) if (existsSync(join(d, f))) cpSync(join(d, f), join(keep, f));
   for (const f of ["preview.png", "script.sculta"]) if (existsSync(join(d, f)) && !data[f === "preview.png" ? "png" : "script"]) rmSync(join(d, f));
+  rmSync(join(d, "thumb.png"), { force: true }); // the model changed: its list thumbnail is drawn again
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
   writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) });
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
@@ -152,6 +153,12 @@ export function rateVersion(id, n, { rating, printResult, notes }) {
   if (notes !== undefined) meta.notes = String(notes).slice(0, 4000);
   writeJson(p, meta);
   return meta;
+}
+/** A small list thumbnail drawn by a browser, kept so the model is drawn only once (never shown to Claude). */
+export function saveThumb(id, n, png) {
+  if (!existsSync(join(dir(id, n), "meta.json"))) throw new Error("no such version");
+  if (!(png.length > 8 && png.length < 400000 && png.readUInt32BE(0) === 0x89504e47)) throw new Error("not a small PNG");
+  writeFileSync(join(dir(id, n), "thumb.png"), png);
 }
 export function versionFile(id, n, file) {
   const p = join(dir(id, n), file);

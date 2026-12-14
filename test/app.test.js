@@ -149,6 +149,16 @@ test("web API: create, save, rate, download; rejects foreign callers", async (t)
   assert.match((await fetch(base + v + "/model.3mf")).headers.get("content-disposition"), /Sign-v1\.3mf/);
   for (const path of ["/", "/app.js", "/vendor/three/build/three.module.js", v + "/mesh.json"])
     assert.equal((await fetch(base + path)).status, 200, path);
+  // Model data is sent compressed; fetch undoes it transparently.
+  const mesh = await fetch(base + v + "/mesh.json", { headers: { "Accept-Encoding": "gzip" } });
+  assert.equal(mesh.headers.get("content-encoding"), "gzip");
+  assert.ok(Array.isArray(await mesh.json()));
+  // A thumbnail drawn by a browser is kept; anything that is not a small PNG is refused.
+  const { PNG } = await import("pngjs");
+  const png = PNG.sync.write(new PNG({ width: 4, height: 4 })).toString("base64");
+  assert.equal((await json(v + "/thumb.png", "PUT", { png: Buffer.from("not a png").toString("base64") })).status, 400);
+  assert.equal((await json(v + "/thumb.png", "PUT", { png })).status, 200);
+  assert.equal((await fetch(base + v + "/thumb.png")).headers.get("content-type"), "image/png");
 
   assert.equal((await fetch(base + "/..%2Fpackage.json")).status, 404);
   assert.equal((await json("/api/jobs", "POST", {}, { Origin: "https://evil.example" })).status, 403);

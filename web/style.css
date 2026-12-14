@@ -84,3 +84,4 @@ summary { cursor:pointer; font-weight:600; margin:6px 0; }
 .connect p { margin: 0 0 8px; }
 .connect button { margin-top: 6px; }
 .pic select { display:block; width:64px; margin-top:3px; font-size:11px; padding:1px; }
+#library .libthumb { width:40px; height:40px; object-fit:contain; border-radius:6px; background:var(--bg); flex:none; }

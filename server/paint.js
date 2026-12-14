@@ -2,14 +2,23 @@
 // reduce them to the few the AMS can print, and paint them onto the printable mesh triangle by triangle.
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
+import { readFileSync } from "node:fs";
+import webpDecoder from "@jsquash/webp/codec/dec/webp_dec.js";
+
+// WebP (TRELLIS.2 textures): Google's libwebp compiled to WebAssembly, loaded once.
+const webp = await webpDecoder({ wasmBinary: readFileSync(new URL("../node_modules/@jsquash/webp/codec/dec/webp_dec.wasm", import.meta.url)), locateFile: () => "" });
 
 // ---------- reading colors ----------
 
-/** Decodes a PNG or JPEG texture to { width, height, data: RGBA bytes }, or null if the format is unknown. */
+/** Decodes a PNG, JPEG or WebP texture to { width, height, data: RGBA bytes }, or null if the format is unknown. */
 export function decodeImage(bytes, mime = "") {
   const b = Buffer.from(bytes);
   if (/png/.test(mime) || b.readUInt32BE(0) === 0x89504e47) return PNG.sync.read(b);
   if (/jpe?g/.test(mime) || (b[0] === 0xff && b[1] === 0xd8)) return jpeg.decode(b, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+  if (/webp/.test(mime) || (b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP")) {
+    const r = webp.decode(b);
+    return r ? { width: r.width, height: r.height, data: r.data } : null;
+  }
   return null;
 }
 

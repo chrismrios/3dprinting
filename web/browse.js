@@ -1,6 +1,6 @@
 // Phone-friendly model browser: gallery, 3D view, versions, rating.
-import * as THREE from "three";
 import { createViewer } from "./viewer.js";
+import { thumbImage } from "./thumbs.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -12,41 +12,6 @@ const api = async (path, method = "GET", body) => {
 };
 let viewer, project, version;
 
-// Models without a rendered preview get a thumbnail drawn here, one at a time.
-let thumbRenderer;
-const thumbQueue = [];
-async function drawThumbs() {
-  while (thumbQueue.length) {
-    const { img, url } = thumbQueue.shift();
-    const parts = await (await fetch(url)).json();
-    thumbRenderer ??= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
-    thumbRenderer.setSize(300, 300);
-    const scene = new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(1, -2, 3);
-    scene.add(sun);
-    const group = new THREE.Group();
-    for (const p of parts) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(p.positions, 3));
-      g.setIndex(p.triangles);
-      const flat = g.toNonIndexed();
-      flat.computeVertexNormals();
-      group.add(new THREE.Mesh(flat, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65 })));
-    }
-    scene.add(group);
-    const box = new THREE.Box3().setFromObject(group), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length();
-    const cam = new THREE.PerspectiveCamera(35, 1, 0.1, 5000);
-    cam.up.set(0, 0, 1);
-    cam.position.copy(c).add(new THREE.Vector3(0.3, -0.8, 0.9).normalize().multiplyScalar(r * 1.6));
-    cam.lookAt(c);
-    thumbRenderer.render(scene, cam);
-    img.src = thumbRenderer.domElement.toDataURL();
-    group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
-  }
-}
-
 async function showList() {
   $("#list").hidden = false;
   $("#detail").hidden = true;
@@ -55,16 +20,12 @@ async function showList() {
   const list = await api("projects");
   $("#empty").hidden = list.length > 0;
   $("#grid").replaceChildren(...list.map((p) => {
-    const base = `/api/projects/${p.id}/v/${p.latest}/`;
-    const img = el("img", { className: "thumb", alt: "", loading: "lazy" });
-    if (p.preview) img.src = base + "preview.png";
-    else thumbQueue.push({ img, url: base + "mesh.json" });
+    const img = thumbImage(p);
     return el("a", { className: "card", href: `#${p.id}` }, img, el("div", {},
       el("b", { textContent: p.name }),
       el("span", { className: "dots" }, ...p.colors.map((c) => el("span", { style: `background:${c}` }))),
       el("span", { className: "muted", textContent: ` v${p.latest}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })));
   }));
-  drawThumbs();
 }
 
 async function showProject(id, n) {

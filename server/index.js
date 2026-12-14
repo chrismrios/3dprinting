@@ -1,6 +1,7 @@
 // Local-only web server. It can start Claude and Bambu Studio, so it never listens beyond localhost.
 import { createServer } from "node:http";
 import { createReadStream, existsSync } from "node:fs";
+import { createGzip } from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { extname, join, normalize, sep } from "node:path";
@@ -92,9 +93,15 @@ async function api(req, res, path) {
       if (c === "undo" && m === "POST") return send(res, 200, store.undoVersion(id, n));
       if (c === "copy" && m === "POST") return send(res, 200, store.copyVersion(id, n));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
-      if (["mesh.json", "model.stl", "model.3mf", "preview.png"].includes(c) && m === "GET") {
+      if (c === "thumb.png" && m === "PUT") return store.saveThumb(id, n, Buffer.from(String((await body(req)).png || ""), "base64")), send(res, 200, {});
+      if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {
         const p = store.versionFile(id, n, c);
         if (!p) return send(res, 404, { error: "not found" });
+        // Model data is large JSON (8 MB for a detailed figure); compressed it is a third of that over the phone link.
+        if (c === "mesh.json" && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+          res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip", "Cache-Control": "no-cache", Vary: "Accept-Encoding" });
+          return createReadStream(p).pipe(createGzip({ level: 4 })).pipe(res);
+        }
         const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
         return file(res, p, c.startsWith("model.") ? { "Content-Disposition": `attachment; filename="${safe}-v${+n}${extname(c)}"` } : {});
       }
