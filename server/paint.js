@@ -121,6 +121,19 @@ function lloyd(pts, centres, rounds = 20) {
 // Colors closer than SAME (after discounting shading, see paintOf) are one paint.
 const SAME = 20 ** 2, NEAR = 10;
 
+/** A color that sits between two chosen paints is their blend, not a paint of its own: soft edges where orange meets
+ *  white, or shading, read as a light brown that is in neither the photo nor the object. */
+function isBlend(c, centres) {
+  for (let i = 0; i < centres.length; i++) for (let j = i + 1; j < centres.length; j++) {
+    const a = centres[i], b = centres[j], ab = [0, 1, 2].map((k) => b[k] - a[k]), len = ab.reduce((s, v) => s + v * v, 0);
+    if (!len) continue;
+    const t = [0, 1, 2].reduce((s, k) => s + (c[k] - a[k]) * ab[k], 0) / len;
+    if (t < 0.1 || t > 0.9) continue;
+    if (dist2w(c, [0, 1, 2].map((k) => a[k] + ab[k] * t)) < 0.5 * SAME) return true;
+  }
+  return false;
+}
+
 /** The distinct paints among binned points, at most `count`: centres in paintOf space. */
 function findPaints(pts, count) {
   const total = pts.reduce((s, p) => s + p.w, 0);
@@ -140,7 +153,7 @@ function findPaints(pts, count) {
   let centres = [(pool.length ? pool : pts).reduce((a, b) => (b.support > a.support ? b : a)).c];
   for (let round = 0; round < 10 && centres.length < count; round++) {
     let best = null, bs = 0;
-    for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs) { bs = d * Math.sqrt(p.support); best = p; } }
+    for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs && !isBlend(p.c, centres)) { bs = d * Math.sqrt(p.support); best = p; } }
     if (!best) break;
     centres = lloyd(pts, [...centres, best.c]);
     for (let i = 0; i < centres.length; i++)
