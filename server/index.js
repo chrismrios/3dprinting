@@ -30,7 +30,9 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 function file(res, path, extra = {}) {
-  res.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream", "Cache-Control": "no-cache", ...extra });
+  // The app's own pages and scripts change as it is improved: phones (Safari especially) must never reuse an old copy.
+  const own = /\.(html|js|css)$/.test(path) && !path.includes(`${sep}node_modules${sep}`);
+  res.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream", "Cache-Control": own ? "no-store" : "no-cache", ...extra });
   createReadStream(path).pipe(res);
 }
 async function body(req) {
