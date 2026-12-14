@@ -1,0 +1,27 @@
+# Print Studio
+Local web app that turns text or images into printable models for a Bambu Lab P2S with a 4-colour AMS.
+
+## Commands
+- `npm start` — http://localhost:3456 (`npm run dev` restarts on change)
+- `npm test` — geometry, API and safety checks; no network or Claude calls
+
+## Layout
+- `server/` — `generate.js` pipeline, `llm.js` headless Claude CLI, `engine.js` runs Sculta in a worker,
+  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised colour art, `sculpt.js` image-to-3D services (fal.ai, Meshy) and mesh import → printable figure, `threemf.js` Bambu project 3MF
+- `templates/` — generated P2S project settings (`scripts/make-templates.mjs`); do not edit by hand
+- `web/` — plain HTML/JS with three.js, no build step
+- `prompts/system.md` — modelling rules Claude follows. Improve this when prints come out wrong.
+- `data/` — the user's models, chats, ratings and API keys (gitignored; do not delete)
+
+## Modelling engine
+Sculta (`sculta-3d`, pinned, GPL-3.0-or-later). `.mcp.json` exposes it as an MCP server for hand modelling.
+Its `text3d` is a dot-matrix font: use `font_text(...)`, which only the app expands.
+It is a very new project: review the diff before upgrading the pinned version.
+
+## Rules
+- Parts keep their designed colours. Never remap them to the user's spools; that happens in Bambu Studio.
+- Millimetres, Z up, 256 mm build volume.
+- The server must stay bound to 127.0.0.1; it can launch Claude and Bambu Studio. Phone access goes through
+  `tailscale serve` (tailnet only, never funnel); the server accepts only localhost and this machine's ts.net name.
+- To restart the running app, stop only the `node` process on port 3456: tailscaled listens on that port too.
+- Model scripts are untrusted: keep running them in the WASM worker with its timeout.

@@ -1,0 +1,265 @@
+// The pipelines. emit() pushes progress to the browser.
+//   design: Claude writes a Sculta script, builds it and reviews the render.
+//   relief: a picture becomes raised or flat multi-colour artwork (coins, magnets, badges).
+//   sculpt: an image-to-3D service (or a file) makes the shape; we make it printable.
+//   chat:   talk about a model; changes refine the current version in place.
+import { readFileSync } from "node:fs";
+import { askClaude } from "./llm.js";
+import { runScript, languageSpec } from "./engine.js";
+import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
+import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES } from "./sculpt.js";
+import * as store from "./store.js";
+
+const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
+const MAX_ATTEMPTS = 4;
+const REVIEW_ROUNDS = 2;
+
+export function extractScript(reply) {
+  const blocks = [...reply.matchAll(/```(?:sculta)?[^\n]*\n([\s\S]*?)```/g)].filter((m) => !/^```json/.test(m[0]));
+  return blocks.length ? blocks.at(-1)[1].trim() : null;
+}
+export function extractJson(reply) {
+  const m = [...reply.matchAll(/```json\s*\n?([\s\S]*?)```/g)].at(-1);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch { return null; }
+}
+const prose = (reply) => reply.split("```")[0].replace(/\*\*|__|^#+\s*/gm, "").trim().slice(0, 1500);
+const png = (buf) => ({ mediaType: "image/png", data: buf.toString("base64") });
+const checkList = (checks) => checks.map((c) => `${c.level}: ${c.text}`).join("\n");
+const history = (id) => store.chat(id).slice(-12).map((m) => `${m.role === "user" ? "User" : "You"}: ${m.text}`).join("\n");
+
+function lessonsText(projectId) {
+  const lines = [];
+  const { favourites, failures } = store.lessons(projectId);
+  if (favourites.length)
+    lines.push("Designs this user rated highly. Match their quality and style; do not copy them unless asked:\n"
+      + favourites.map((v) => `- "${v.prompt}" (${v.rating}/5${v.notes ? `, notes: ${v.notes}` : ""}):\n\`\`\`sculta\n${v.script.slice(0, 3500)}\n\`\`\``).join("\n"));
+  if (failures.length)
+    lines.push("Lessons from this user's prints that failed or were rated low (avoid repeating them):\n"
+      + failures.map((v) => `- "${v.prompt || v.feedback}": ${v.notes}`).join("\n"));
+  return lines;
+}
+
+/**
+ * Claude writes or changes a Sculta script, the engine builds it, and Claude reviews the render.
+ * answerOk: a first reply without a script is an answer, not a mistake (chat).
+ */
+async function cadLoop({ base, images, model, reviews, answerOk, emit, signal }) {
+  const system = `${SYSTEM}\n${await languageSpec()}\nIgnore any mention of text3d above; use font_text.`;
+  let prompt = base, shots = images, best = null, flawed = null, firstReply = null, reviewsLeft = reviews;
+
+  const review = (intro) => {
+    reviewsLeft--;
+    shots = [...images, png(best.png), png(best.closeup)];
+    prompt = `${base}\n\n${intro}\n\nCurrent script:\n\`\`\`sculta\n${best.script}\n\`\`\`\n`
+      + `The last two attached images are its render: four views, then a large 3/4 view.\n`
+      + `Engine report:\n${best.report}\nPrint checks:\n${checkList(best.checks)}\n\n`
+      + "Review it as a demanding designer and as a printer: does it match the request (and the reference images, if any)? "
+      + "Is it appealing, well proportioned and detailed enough? Any missing, buried, floating, mirrored or clipped features? "
+      + "Will it print well: flat base, no steep unsupported overhangs, nothing thinner than 1.2 mm, few colour-change layers? "
+      + "If it is genuinely good and no check says fail, reply with the single word APPROVED. "
+      + "Otherwise list the problems in one short paragraph and return the corrected full script.";
+  };
+
+  for (let turn = 1; turn <= MAX_ATTEMPTS + reviews; turn++) {
+    emit({ type: "status", text: best ? `Claude is reviewing the render (round ${reviews - reviewsLeft} of ${reviews})…` : turn === 1 ? "Claude is thinking…" : `Claude is fixing the script (attempt ${turn})…` });
+    let reply;
+    try {
+      reply = await askClaude({ system, prompt, images: shots, model, signal, onText: (t) => emit({ type: "token", text: t }) });
+    } catch (err) {
+      if (best && !signal.aborted) break; // a failed review must not lose a good model
+      throw err;
+    }
+    firstReply ??= reply;
+    const script = extractScript(reply);
+    if (!script && answerOk && turn === 1) return { answer: prose(reply) || reply.trim() };
+    if (best && (!script || script === best.script)) break; // approved
+    if (!script) {
+      prompt = `${base}\n\nYour last reply had no \`\`\`sculta block. Reply with the script.`;
+      continue;
+    }
+    emit({ type: "status", text: "Building the geometry…" });
+    let built;
+    try {
+      built = await runScript(script);
+    } catch (err) {
+      const error = err.message.slice(0, 1500);
+      if (best) {
+        emit({ type: "status", text: "The revision did not build; asking Claude to repair it…" });
+        if (reviewsLeft <= 0) break;
+        review(`Your revised script failed to build with: ${error}\nRepair that revision, or reply APPROVED to keep the current one.`);
+        continue;
+      }
+      emit({ type: "status", text: `Script error, asking Claude to fix it: ${error.slice(0, 200)}` });
+      if (/invariant violation/.test(err.message)) flawed = { script, summary: prose(reply) };
+      prompt = `${base}\n\nThis script failed:\n\`\`\`sculta\n${script}\n\`\`\`\nError: ${error}\nFix it and return the full script.`;
+      if (turn >= MAX_ATTEMPTS) break;
+      continue;
+    }
+    best = { ...built, script, summary: prose(firstReply) };
+    emit({ type: "preview", parts: built.parts, checks: built.checks });
+    const failing = built.checks.some((c) => c.level === "fail");
+    if (reviewsLeft <= 0 && !failing) break;
+    if (reviewsLeft <= 0) reviewsLeft = 1; // a failing check always earns one more look
+    review(failing ? "This version fails a print check; fix it." : "Here is the version you just made.");
+  }
+  // A hairline gap in an otherwise finished model is worth keeping: slicers repair those.
+  if (!best && flawed) {
+    best = { ...(await runScript(flawed.script, { strict: false })), ...flawed };
+    best.checks.push({ level: "warn", text: "The solid has a small flaw. Check the sliced preview, or ask Claude to fix it in the chat." });
+  }
+  if (!best) throw new Error(`no working model after ${MAX_ATTEMPTS} attempts. Try rephrasing, or pick the opus model.`);
+  return best;
+}
+
+/** Claude turns words into setting changes. Returns { text, changes|null }. */
+async function askSettings({ what, schema, current, request, images, model, chatLog, emit, signal }) {
+  const system = `You help adjust a 3D print of ${what} for a Bambu Lab P2S (256 mm bed, 0.4 mm nozzle, up to 4 filament colours). `
+    + "You cannot change the shape itself, only these settings:\n"
+    + Object.entries(schema).map(([k, v]) => `- ${k}: ${v}`).join("\n")
+    + "\n\nReply in one to three short sentences for the user. If settings should change, end with a ```json block holding only the settings to change. "
+    + "If the user only asks a question, or wants something these settings cannot do, answer plainly (say what would be needed) and leave out the json block.";
+  const prompt = `${chatLog ? `Conversation so far:\n${chatLog}\n\n` : ""}Current settings:\n\`\`\`json\n${JSON.stringify(current, null, 1)}\n\`\`\`\n\nUser: ${request}`;
+  const reply = await askClaude({ system, prompt, images, model, signal, onText: (t) => emit({ type: "token", text: t }) });
+  return { text: prose(reply) || "Done.", changes: extractJson(reply) };
+}
+
+function save(job, result, kind, extra = {}) {
+  const projectId = job.projectId || store.createProject(job.name || job.prompt || "Untitled", kind).id;
+  const v = store.addVersion(projectId, {
+    mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null,
+    summary: result.summary || "", checks: result.checks, engine: extra.engine || null,
+  }, { parts: result.parts, png: result.png, script: result.script, images: job.images, source: result.source, params: result.params });
+  return { ...v, projectId };
+}
+
+async function design(job, emit, signal) {
+  if (!job.prompt?.trim() && !job.images?.length) throw new Error("describe the model or attach a picture");
+  const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`].join("\n\n");
+  const result = await cadLoop({ base, images: job.images || [], model: job.model, reviews: job.selfCheck ? REVIEW_ROUNDS : 0, emit, signal });
+  const v = save(job, result, "design");
+  emit({ type: "done", projectId: v.projectId, n: v.n });
+}
+
+async function relief(job, emit, signal) {
+  const image = job.relief?.image;
+  if (!image) throw new Error("choose a picture first");
+  let params = reliefParams(job.relief), summary = "";
+  if (job.prompt?.trim()) {
+    emit({ type: "status", text: "Claude is choosing the settings…" });
+    const r = await askSettings({ what: "a picture turned into raised or flat colour artwork (coin, magnet, badge, keychain, sign)", schema: RELIEF_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
+    if (r.changes) params = reliefParams({ ...params, ...r.changes });
+    summary = r.text;
+  }
+  emit({ type: "status", text: "Tracing the picture…" });
+  const built = buildRelief(image, params);
+  const v = save(job, { ...built, summary, source: { image } }, "art");
+  emit({ type: "done", projectId: v.projectId, n: v.n });
+}
+
+async function sculpt(job, emit, signal) {
+  const s = job.sculpt || {}, images = job.images || [];
+  const params = sculptParams(s.params);
+  const candidates = [];
+  if (s.engine === "import") {
+    if (!s.file?.data) throw new Error("choose a model file (GLB, OBJ or STL)");
+    candidates.push({ mesh: readMesh(Buffer.from(s.file.data, "base64"), s.file.name), label: s.file.name });
+  } else {
+    if (!ENGINES[s.engine]) throw new Error("pick a 3D engine");
+    const sets = s.perPhoto && images.length > 1 ? images.map((i) => [i]) : [images];
+    for (const [k, set] of sets.entries()) {
+      const tag = sets.length > 1 ? ` (photo ${k + 1} of ${sets.length})` : "";
+      emit({ type: "status", text: `Sending to ${ENGINES[s.engine].label}${tag}…` });
+      const mesh = await generateShape(s.engine, set, { signal, onStatus: (t) => emit({ type: "status", text: t + tag }) });
+      candidates.push({ mesh, label: `${ENGINES[s.engine].label}${tag}` });
+    }
+  }
+  let projectId = job.projectId, last;
+  for (const c of candidates) {
+    emit({ type: "status", text: "Making it printable…" });
+    const built = buildSculpt(c.mesh, params);
+    emit({ type: "preview", parts: built.parts, checks: built.checks });
+    last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine });
+    projectId = last.projectId;
+  }
+  emit({ type: "done", projectId, n: last.n });
+}
+
+async function chat(job, emit, signal) {
+  const { projectId, n } = job;
+  const message = String(job.message || "").trim();
+  if (!projectId || !n || !message) throw new Error("write a message");
+  const { meta, script, images, png: preview } = store.versionData(projectId, n);
+  const attached = job.images || [];
+  const chatLog = history(projectId);
+  store.addChat(projectId, { role: "user", text: message, n: +n, pictures: attached.length });
+  let reply, result = null;
+
+  if (meta.mode === "relief" || meta.mode === "sculpt") {
+    const art = meta.mode === "relief";
+    const r = await askSettings({
+      what: art ? "a picture turned into raised or flat colour artwork" : "a sculpted figure made by an image-to-3D AI",
+      schema: art ? RELIEF_PARAMS : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
+      images: [...images, ...attached], model: job.model, emit, signal,
+    });
+    reply = r.text;
+    if (r.changes && Object.keys(r.changes).length) {
+      const src = store.source(projectId, n);
+      if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
+      emit({ type: "status", text: "Rebuilding…" });
+      const built = art ? buildRelief(src.image, { ...meta.params, ...r.changes }) : buildSculpt(src, { ...meta.params, ...r.changes });
+      result = { ...built, summary: meta.summary };
+    }
+  } else {
+    if (!script) throw new Error("this version has no script to change");
+    const parts = meta.parts.map((p) => `${p.name} (${p.color})`).join(", ");
+    const base = [
+      ...lessonsText(projectId),
+      `You are refining a model together with the user, in a chat. The original request was: ${meta.prompt || "(from the reference pictures)"}`,
+      chatLog && `Conversation so far:\n${chatLog}`,
+      `Current script:\n\`\`\`sculta\n${script}\n\`\`\`\nParts: ${parts}\nPrint checks:\n${checkList(meta.checks)}`,
+      `Attached: ${images.length ? `${images.length} original reference picture(s), ` : ""}${preview ? "the current render (four views), " : ""}${attached.length ? `${attached.length} new picture(s) from the user` : ""}.`,
+      `User rating: ${meta.rating ? `${meta.rating}/5` : "none"}. Print test: ${meta.printResult}.${meta.notes ? ` Print notes: ${meta.notes}` : ""}`,
+      `User: ${message}`,
+      "If this is a question or needs no change, answer briefly in plain text without a script. "
+      + "If it asks for a change, say what you changed in one to three sentences, then return the full updated script in one ```sculta block. "
+      + "Keep everything the user did not ask to change.",
+    ].filter(Boolean).join("\n\n");
+    const out = await cadLoop({
+      base, images: [...images, ...(preview ? [png(preview)] : []), ...attached], model: job.model,
+      reviews: job.selfCheck ? 1 : 0, answerOk: true, emit, signal,
+    });
+    if (out.answer) reply = out.answer;
+    else { reply = out.summary || "Updated."; result = { ...out, summary: out.summary }; }
+  }
+
+  signal.throwIfAborted();
+  if (result) {
+    store.replaceVersion(projectId, n, { summary: result.summary || meta.summary, checks: result.checks }, {
+      parts: result.parts, png: result.png, script: result.script, params: result.params,
+    });
+  }
+  store.addChat(projectId, { role: "claude", text: reply, n: +n, changed: !!result });
+  emit({ type: "done", projectId, n: +n, changed: !!result });
+}
+
+/** job.mode: "cad" (design) | "relief" | "sculpt" | "script" | "chat" */
+export async function generate(job, emit, signal) {
+  if (job.image && !job.images) job.images = [job.image]; // older clients
+  if (job.mode === "chat") return chat(job, emit, signal);
+  if (job.mode === "relief") return relief(job, emit, signal);
+  if (job.mode === "sculpt") return sculpt(job, emit, signal);
+  if (job.mode === "script") {
+    if (!job.script?.trim()) throw new Error("the script is empty");
+    const built = await runScript(job.script);
+    const result = { ...built, script: job.script, summary: "Edited by hand." };
+    if (job.projectId && job.n) {
+      // Edited script for an existing version: refine it in place.
+      store.replaceVersion(job.projectId, job.n, { summary: result.summary, checks: result.checks }, { parts: result.parts, png: result.png, script: result.script });
+      return emit({ type: "done", projectId: job.projectId, n: +job.n, changed: true });
+    }
+    const v = save(job, result, "design");
+    return emit({ type: "done", projectId: v.projectId, n: v.n });
+  }
+  return design(job, emit, signal);
+}

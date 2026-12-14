@@ -1,0 +1,318 @@
+// Sculpted figures: a mesh from an image-to-3D service (or a file the user brings) made printable:
+// stood upright, scaled, given a flat base and checked. The services only make the shape.
+import earcut from "earcut";
+import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
+import { area, inside } from "./polygons.js";
+import { apiKey } from "./store.js";
+
+// ---------- reading meshes ----------
+
+/** glTF binary: every triangle primitive in the default scene, with node transforms applied. */
+export function parseGLB(buf) {
+  if (buf.toString("ascii", 0, 4) !== "glTF") throw new Error("not a GLB file");
+  let json = null, bin = null;
+  for (let o = 12; o + 8 <= buf.length; ) {
+    const len = buf.readUInt32LE(o), type = buf.toString("ascii", o + 4, o + 8);
+    if (type === "JSON") json = JSON.parse(buf.toString("utf8", o + 8, o + 8 + len));
+    if (type === "BIN\0") bin = buf.subarray(o + 8, o + 8 + len);
+    o += 8 + len;
+  }
+  if (!json || !bin) throw new Error("GLB file is missing its data");
+  if ((json.extensionsRequired || []).some((e) => /draco|meshopt/i.test(e)))
+    throw new Error("this GLB is compressed (Draco/meshopt); export it uncompressed, or as STL or OBJ");
+  const read = (index) => {
+    const acc = json.accessors[index], view = json.bufferViews[acc.bufferView];
+    const size = { SCALAR: 1, VEC3: 3, VEC4: 4, VEC2: 2 }[acc.type];
+    const C = { 5126: [Float32Array, 4], 5125: [Uint32Array, 4], 5123: [Uint16Array, 2], 5121: [Uint8Array, 1] }[acc.componentType];
+    if (!C) throw new Error("unsupported GLB data type");
+    const stride = view.byteStride || size * C[1], start = (view.byteOffset || 0) + (acc.byteOffset || 0), out = new Array(acc.count * size);
+    for (let i = 0; i < acc.count; i++)
+      for (let k = 0; k < size; k++) {
+        const at = bin.byteOffset + start + i * stride + k * C[1];
+        out[i * size + k] = C[0] === Float32Array ? buf.readFloatLE(at - buf.byteOffset) : C[1] === 4 ? buf.readUInt32LE(at - buf.byteOffset) : C[1] === 2 ? buf.readUInt16LE(at - buf.byteOffset) : buf.readUInt8(at - buf.byteOffset);
+      }
+    return out;
+  };
+  const mul = (a, b) => { const r = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) r[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return r; };
+  const local = (node) => {
+    if (node.matrix) return node.matrix;
+    const [x, y, z, w] = node.rotation || [0, 0, 0, 1], [sx, sy, sz] = node.scale || [1, 1, 1], [tx, ty, tz] = node.translation || [0, 0, 0];
+    return [
+      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+      tx, ty, tz, 1,
+    ];
+  };
+  const corners = [];
+  const visit = (i, parent) => {
+    const node = json.nodes[i], m = mul(parent, local(node));
+    if (node.mesh !== undefined)
+      for (const prim of json.meshes[node.mesh].primitives) {
+        if ((prim.mode ?? 4) !== 4 || prim.attributes.POSITION === undefined) continue;
+        const pos = read(prim.attributes.POSITION);
+        const idx = prim.indices !== undefined ? read(prim.indices) : pos.map((_, k) => k).filter((k) => k < pos.length / 3);
+        for (const v of idx) {
+          const [x, y, z] = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
+          corners.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+        }
+      }
+    for (const c of node.children || []) visit(c, m);
+  };
+  const scene = json.scenes?.[json.scene ?? 0];
+  const roots = scene ? scene.nodes : json.nodes.map((_, i) => i);
+  for (const r of roots) visit(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  if (!corners.length) throw new Error("the GLB file has no triangles");
+  return weld(corners);
+}
+
+export function parseOBJ(text) {
+  const v = [], corners = [];
+  for (const line of text.split("\n")) {
+    const t = line.trim().split(/\s+/);
+    if (t[0] === "v") v.push([+t[1], +t[2], +t[3]]);
+    if (t[0] === "f") {
+      const ids = t.slice(1).map((s) => { const k = parseInt(s, 10); return k < 0 ? v.length + k : k - 1; });
+      for (let i = 1; i + 1 < ids.length; i++) for (const k of [ids[0], ids[i], ids[i + 1]]) corners.push(...v[k]);
+    }
+  }
+  if (!corners.length) throw new Error("the OBJ file has no faces");
+  return weld(corners);
+}
+
+/** Returns { positions, triangles, yUp } from STL, OBJ or GLB bytes. */
+export function readMesh(buf, filename = "") {
+  if (buf.toString("ascii", 0, 4) === "glTF") return { ...parseGLB(buf), yUp: true };
+  if (/\.obj$/i.test(filename) || /^\s*(#|v |o |mtllib)/m.test(buf.toString("utf8", 0, 200))) return { ...parseOBJ(buf.toString("utf8")), yUp: true };
+  return { ...parseSTL(buf), yUp: false };
+}
+
+// ---------- making it printable ----------
+
+export const SCULPT_PARAMS = {
+  heightMm: "height of the figure in mm, 10-250",
+  rotateX: "tilt forward/back in degrees (-180..180), applied after standing it up",
+  rotateY: "tilt sideways in degrees",
+  rotateZ: "turn around the vertical axis in degrees",
+  baseCutMm: "slice this much off the bottom to make a flat base, 0-30 (0.5-3 typical)",
+  color: "colour of the figure as #rrggbb",
+};
+export function sculptParams(p = {}) {
+  const num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : d);
+  return {
+    heightMm: num(p.heightMm, 10, 250, 80),
+    rotateX: num(p.rotateX, -180, 180, 0), rotateY: num(p.rotateY, -180, 180, 0), rotateZ: num(p.rotateZ, -180, 180, 0),
+    baseCutMm: num(p.baseCutMm, 0, 30, 1),
+    color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : "#d8d8d8",
+  };
+}
+
+/** Clusters vertices on a grid until the mesh is small enough to handle comfortably. */
+function simplify(mesh, maxTriangles) {
+  if (mesh.triangles.length / 3 <= maxTriangles) return mesh;
+  const { min, size } = bounds([mesh]);
+  for (let cells = 700; cells > 50; cells = Math.floor(cells * 0.8)) {
+    const step = Math.max(...size) / cells, map = new Map(), sums = [], remap = [];
+    for (let i = 0; i < mesh.positions.length / 3; i++) {
+      const key = [0, 1, 2].map((k) => Math.floor((mesh.positions[i * 3 + k] - min[k]) / step)).join(",");
+      if (!map.has(key)) { map.set(key, sums.length); sums.push([0, 0, 0, 0]); }
+      const c = map.get(key), s = sums[c];
+      s[0] += mesh.positions[i * 3]; s[1] += mesh.positions[i * 3 + 1]; s[2] += mesh.positions[i * 3 + 2]; s[3]++;
+      remap.push(c);
+    }
+    const triangles = [], seen = new Set();
+    for (let t = 0; t < mesh.triangles.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => remap[mesh.triangles[t + k]]);
+      if (a === b || b === c || a === c) continue;
+      const key = [a, b, c].sort((x, y) => x - y).join(",");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      triangles.push(a, b, c);
+    }
+    if (triangles.length / 3 <= maxTriangles) return { positions: sums.flatMap((s) => [s[0] / s[3], s[1] / s[3], s[2] / s[3]]), triangles };
+  }
+  return mesh;
+}
+
+/** Keeps everything above z = cut and closes the opening with a flat face. Returns { mesh, closed }. */
+export function cutBelow({ positions: P, triangles: T }, cut) {
+  const corners = [], segments = [];
+  const pt = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  const at = (a, b) => { const t = (cut - a[2]) / (b[2] - a[2]); return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), cut]; };
+  for (let t = 0; t < T.length; t += 3) {
+    const v = [pt(T[t]), pt(T[t + 1]), pt(T[t + 2])], up = v.map((p) => p[2] >= cut);
+    const n = up.filter(Boolean).length;
+    if (n === 3) { corners.push(...v.flat()); continue; }
+    if (n === 0) continue;
+    // Rotate so the odd vertex comes first, keeping the winding.
+    let k = up.findIndex((u, i) => (n === 1 ? u : !u));
+    const [a, b, c] = [v[k], v[(k + 1) % 3], v[(k + 2) % 3]];
+    const ab = at(a, b), ac = at(a, c);
+    if (n === 1) { corners.push(...a, ...ab, ...ac); segments.push([ac, ab]); }
+    else { corners.push(...ab, ...b, ...c, ...ab, ...c, ...ac); segments.push([ab, ac]); }
+  }
+  // Chain the cut edges into loops and cap them, facing down.
+  const key = (p) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
+  const next = new Map();
+  for (const [p, q] of segments) if (key(p) !== key(q)) next.set(key(p), q);
+  const loops = [], used = new Set();
+  let closed = true;
+  for (const [p] of segments) {
+    if (used.has(key(p)) || !next.has(key(p))) continue;
+    const loop = [];
+    let cur = p;
+    while (!used.has(key(cur))) {
+      used.add(key(cur));
+      loop.push(cur);
+      cur = next.get(key(cur));
+      if (!cur) { closed = false; break; }
+    }
+    if (cur && key(cur) === key(loop[0]) && loop.length >= 3) loops.push(loop.map(([x, y]) => [x, y]));
+    else closed = false;
+  }
+  // Nest by containment: a loop inside an odd number of others is a hole.
+  const shapes = [];
+  const depth = loops.map((l, i) => loops.filter((o, j) => j !== i && inside(l[0], o)).length);
+  loops.forEach((outer, i) => {
+    if (depth[i] % 2) return;
+    const holes = loops.filter((h, j) => depth[j] === depth[i] + 1 && inside(h[0], outer));
+    shapes.push([outer, ...holes]);
+  });
+  for (const rings of shapes) {
+    const flat = [], starts = [];
+    rings.forEach((r, i) => {
+      const ring = (area(r) > 0) === (i === 0) ? r : [...r].reverse();
+      if (i) starts.push(flat.length / 2);
+      for (const [x, y] of ring) flat.push(x, y);
+    });
+    const tris = earcut(flat, starts, 2);
+    for (let t = 0; t < tris.length; t += 3)
+      for (const k of [tris[t], tris[t + 2], tris[t + 1]]) corners.push(flat[k * 2], flat[k * 2 + 1], cut);
+  }
+  return { mesh: weld(corners), closed };
+}
+
+const rad = (d) => (d * Math.PI) / 180;
+function rotate(P, axis, deg) {
+  if (!deg) return;
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg)), [i, j] = axis === "x" ? [1, 2] : axis === "y" ? [2, 0] : [0, 1];
+  for (let v = 0; v < P.length; v += 3) {
+    const a = P[v + i], b = P[v + j];
+    P[v + i] = a * c - b * s;
+    P[v + j] = a * s + b * c;
+  }
+}
+
+/** source: { positions, triangles, yUp } as it came from the service or file. */
+export function buildSculpt(src, input) {
+  const params = sculptParams(input), notes = [];
+  let mesh = simplify({ positions: [...src.positions], triangles: [...src.triangles] }, 250000);
+  if (mesh.triangles.length !== src.triangles.length) notes.push({ level: "ok", text: `Simplified to ${mesh.triangles.length / 3} triangles` });
+  const P = mesh.positions;
+  if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; }
+  rotate(P, "x", params.rotateX);
+  rotate(P, "y", params.rotateY);
+  rotate(P, "z", params.rotateZ);
+  const b = bounds([mesh]);
+  if (!(b.size[2] > 0)) throw new Error("the model is flat or empty");
+  const scale = params.heightMm / b.size[2];
+  for (let v = 0; v < P.length; v++) P[v] *= scale;
+  if (params.baseCutMm > 0) {
+    const z0 = bounds([mesh]).min[2];
+    const { mesh: cut, closed } = cutBelow(mesh, z0 + params.baseCutMm);
+    mesh = cut;
+    notes.push(closed ? { level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` }
+      : { level: "warn", text: "The bottom was sliced flat, but the model has gaps so the base is not fully closed; Bambu Studio usually repairs this" });
+  }
+  const part = { name: "figure", slot: 1, color: params.color, ...mesh };
+  seat([part]);
+  // Generated meshes often have small gaps; say so once, in plain words.
+  const checks = checkPrintability([part]).filter((c) => !/^Not watertight/.test(c.text));
+  if (openEdges(part)) checks.push({ level: "warn", text: "The mesh has small gaps (common for generated models); Bambu Studio offers to repair them when you open the file" });
+  checks.push({ level: "warn", text: "Thin parts such as ears, tails or fingers can be fragile; check them in the sliced preview" });
+  return { parts: [part], params, checks: [...checks, ...notes] };
+}
+
+// ---------- services ----------
+
+async function fetchJson(url, init, signal) {
+  const res = await fetch(url, { ...init, signal });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${new URL(url).host} ${res.status}: ${text.slice(0, 300)}`);
+  return JSON.parse(text);
+}
+const sleep = (ms, signal) => new Promise((r, j) => { const t = setTimeout(r, ms); signal?.addEventListener("abort", () => { clearTimeout(t); j(new Error("cancelled")); }); });
+const dataUrl = (img) => `data:${img.mediaType};base64,${img.data}`;
+/** The first .glb/.stl/.obj link anywhere in a service's reply. */
+function findModelUrl(x) {
+  if (typeof x === "string") return /^https?:\/\/.*\.(glb|stl|obj)(\?|$)/i.test(x) ? x : null;
+  if (x && typeof x === "object") {
+    if (typeof x.url === "string" && /gltf|glb|stl|obj|octet/i.test(`${x.url} ${x.content_type || ""} ${x.file_name || ""}`)) return x.url;
+    for (const v of Object.values(x)) { const u = findModelUrl(v); if (u) return u; }
+  }
+  return null;
+}
+async function download(url, signal) {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`model download failed: ${res.status}`);
+  return readMesh(Buffer.from(await res.arrayBuffer()), new URL(url).pathname);
+}
+
+export const ENGINES = {
+  trellis: { label: "TRELLIS (fal.ai)", key: "fal", cost: "about $0.02 per model" },
+  hunyuan: { label: "Hunyuan3D 2 (fal.ai)", key: "fal", cost: "about $0.16 per model" },
+  meshy: { label: "Meshy", key: "meshy", cost: "20 Meshy credits per model" },
+};
+
+/** fal.ai queue API: submit, poll, fetch the result. */
+async function fal(model, input, { signal, onStatus }) {
+  const key = apiKey("fal");
+  if (!key) throw new Error("add your fal.ai key in Settings first");
+  const base = process.env.FAL_BASE_URL || "https://queue.fal.run";
+  const headers = { Authorization: `Key ${key}`, "Content-Type": "application/json" };
+  const sub = await fetchJson(`${base}/${model}`, { method: "POST", headers, body: JSON.stringify(input) }, signal);
+  const status = sub.status_url || `${base}/${model}/requests/${sub.request_id}/status`;
+  const result = sub.response_url || `${base}/${model}/requests/${sub.request_id}`;
+  for (let i = 0; i < 400; i++) {
+    const s = await fetchJson(status, { headers }, signal);
+    onStatus?.(s.status === "IN_QUEUE" ? `Waiting in the queue${s.queue_position != null ? ` (position ${s.queue_position})` : ""}…` : "Generating the 3D shape…");
+    if (s.status === "COMPLETED") break;
+    if (s.status === "FAILED" || s.error) throw new Error(`fal.ai: ${s.error || "generation failed"}`);
+    await sleep(+process.env.FAL_POLL_MS || 3000, signal);
+  }
+  const out = await fetchJson(result, { headers }, signal);
+  const url = findModelUrl(out);
+  if (!url) throw new Error("fal.ai returned no model file");
+  return url;
+}
+
+async function meshy(images, { signal, onStatus }) {
+  const key = apiKey("meshy");
+  if (!key) throw new Error("add your Meshy key in Settings first");
+  const root = process.env.MESHY_BASE_URL || "https://api.meshy.ai/openapi/v1";
+  const path = images.length > 1 ? "multi-image-to-3d" : "image-to-3d";
+  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const body = images.length > 1 ? { image_urls: images.map(dataUrl) } : { image_url: dataUrl(images[0]) };
+  const { result: id } = await fetchJson(`${root}/${path}`, { method: "POST", headers, body: JSON.stringify({ ...body, should_texture: false }) }, signal);
+  for (let i = 0; i < 400; i++) {
+    const task = await fetchJson(`${root}/${path}/${encodeURIComponent(id)}`, { headers }, signal);
+    onStatus?.(`Meshy ${String(task.status).toLowerCase()} ${task.progress ?? 0}%`);
+    if (task.status === "SUCCEEDED") return task.model_urls?.glb || task.model_urls?.stl || findModelUrl(task.model_urls);
+    if (["FAILED", "CANCELED"].includes(task.status)) throw new Error(`Meshy: ${task.task_error?.message || task.status}`);
+    await sleep(+process.env.MESHY_POLL_MS || 5000, signal);
+  }
+  throw new Error("Meshy did not finish in time");
+}
+
+/** Makes a mesh from one or more photos of the same object. */
+export async function generateShape(engine, images, opts) {
+  if (!images.length) throw new Error("add at least one photo");
+  let url;
+  if (engine === "trellis") url = await fal(images.length > 1 ? "fal-ai/trellis/multi" : "fal-ai/trellis",
+    images.length > 1 ? { image_urls: images.map(dataUrl) } : { image_url: dataUrl(images[0]) }, opts);
+  else if (engine === "hunyuan") url = await fal("fal-ai/hunyuan3d/v2", { input_image_url: dataUrl(images[0]), textured_mesh: false }, opts);
+  else if (engine === "meshy") url = await meshy(images, opts);
+  else throw new Error(`unknown 3D engine ${engine}`);
+  opts.onStatus?.("Downloading the model…");
+  return download(url, opts.signal);
+}

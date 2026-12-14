@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%2300a050'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <strong>Print Studio</strong><span class="muted">Bambu P2S · 4-colour AMS</span>
+  <a href="/browse.html" class="muted">Browse</a>
+  <button id="settingsBtn">Settings</button>
+</header>
+<main>
+  <aside id="left">
+    <button id="newBtn" class="wide">+ New model</button>
+    <form id="createForm">
+      <div id="kinds">
+        <button type="button" data-kind="design" class="kind on"><b>Design</b><span>Stands, holders, boxes, signs, parts. Claude designs it in CAD from your words.</span></button>
+        <button type="button" data-kind="art" class="kind"><b>Picture → raised art</b><span>Coins, magnets, badges, keychains, coasters. Copies a picture exactly.</span></button>
+        <button type="button" data-kind="sculpt" class="kind"><b>Sculpted figure</b><span>Animals, characters, figurines from photos, via an image-to-3D AI.</span></button>
+      </div>
+
+      <input id="name" placeholder="Name (optional)" maxlength="80">
+
+      <label data-for="design">Describe it<textarea id="prompt" rows="5" placeholder="A MagSafe stand for an iPhone 16 Pro Max, 12° recline, cable out the back, matte white"></textarea></label>
+      <label data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span><textarea id="artPrompt" rows="2" placeholder="A round 50 mm keychain, raised design, 4 mm hole"></textarea></label>
+
+      <label><span data-for="design">Pictures <span class="muted">(optional, several allowed)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different angles help)</span></span>
+        <input id="pics" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>
+      <div id="picList"></div>
+
+      <div data-for="design">
+        <label>Claude model<select id="model"><option value="opus">Opus (best results)</option><option value="sonnet">Sonnet (faster, uses less)</option></select></label>
+        <label class="check"><input id="selfCheck" type="checkbox" checked> Claude reviews its render (2 rounds)</label>
+      </div>
+
+      <details data-for="art" open><summary>Options</summary>
+        <div class="row"><label>Width (mm)<input id="widthMm" type="number" value="80" min="15" max="250"></label>
+          <label>Shape<select id="backing"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label></div>
+        <div class="row"><label>Top<select id="style"><option value="flat">Flat (colours level)</option><option value="raised">Raised design</option></select></label>
+          <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0"></label></div>
+        <div class="row"><label>Body (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6"></label>
+          <label>Colour layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2"></label></div>
+        <div class="row"><label>Magnet ⌀<input id="magnetDia" type="number" value="0" step="0.5" min="0"></label>
+          <label>Magnet depth<input id="magnetDepth" type="number" value="3" step="0.5" min="0"></label>
+          <label>Hang hole ⌀<input id="holeDia" type="number" value="0" step="0.5" min="0"></label></div>
+        <label>Colours<select id="colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label>
+        <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background around the design</label>
+        <p class="muted">0 = none. The magnet pocket is in the back, 0.3 mm wider than the magnet, for glue.</p>
+      </details>
+
+      <div data-for="sculpt">
+        <label>3D engine<select id="engine"></select></label>
+        <p class="muted" id="engineNote"></p>
+        <div id="importBox">
+          <label>Model file (GLB, OBJ or STL)<input id="modelFile" type="file" accept=".glb,.obj,.stl"></label>
+          <p class="muted">Free: make it on the <a href="https://huggingface.co/spaces?search=TRELLIS" target="_blank" rel="noopener">TRELLIS</a>
+            or <a href="https://huggingface.co/spaces?search=Hunyuan3D" target="_blank" rel="noopener">Hunyuan3D</a> demo page, download the GLB, then choose it here.</p>
+        </div>
+        <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
+        <div class="row"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250"></label>
+          <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0"></label></div>
+      </div>
+
+      <button class="primary wide" id="createBtn">Generate</button>
+    </form>
+    <h3>Library</h3>
+    <ul id="library"></ul>
+  </aside>
+
+  <section id="stage">
+    <div id="viewer"></div>
+    <div id="progress" hidden><span id="status"></span><button id="cancelBtn">Cancel</button><pre id="stream"></pre></div>
+    <p id="empty">Pick what you are making on the left, describe it or add pictures, then press Generate.</p>
+  </section>
+
+  <aside id="right" hidden>
+    <div class="row"><h2 id="title"></h2><button id="renameBtn" title="Rename">✎</button><button id="deleteBtn" title="Delete the whole model">🗑</button></div>
+    <div id="versions"></div>
+    <div class="row small" id="versionActions">
+      <button id="undoBtn" title="Undo the last chat change">↶ Undo</button>
+      <button id="copyBtn" title="Keep this state as its own version; chat then keeps refining the new one">Save a copy</button>
+      <button id="deleteVersionBtn" title="Delete only this version">Delete version</button>
+    </div>
+    <p id="summary"></p>
+    <ul id="checks"></ul>
+    <div id="legend"></div>
+    <button id="openBtn" class="primary wide">Open in Bambu Studio</button>
+    <div class="row"><a id="dl3mf">Download 3MF</a><a id="dlStl">Download STL</a></div>
+
+    <h3>Talk to Claude about this model</h3>
+    <div id="chat"></div>
+    <div id="chatPics"></div>
+    <textarea id="chatInput" rows="3"></textarea>
+    <div class="row">
+      <label class="attach" title="Attach pictures">📎<input id="chatFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
+      <button id="sendBtn" class="primary" style="flex:1">Send</button>
+    </div>
+    <p class="muted">Changes refine this version in place. Undo steps back; Save a copy keeps a version you like.</p>
+
+    <details><summary>Test &amp; rate</summary>
+      <div id="stars"></div>
+      <label>Print result<select id="printResult"><option value="untested">Not printed yet</option><option value="good">Printed well</option><option value="failed">Print failed / wrong</option></select></label>
+      <textarea id="notes" rows="2" placeholder="Print notes: fit, strength, colours…"></textarea>
+    </details>
+    <details id="scriptBox"><summary>Sculta script</summary>
+      <textarea id="script" rows="14" spellcheck="false"></textarea>
+      <button id="runBtn" class="wide">Run edited script</button>
+    </details>
+  </aside>
+</main>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label>Bambu Studio path<input id="bambuPath"></label>
+    <label>fal.ai key <span class="muted">(TRELLIS ≈ $0.02, Hunyuan3D ≈ $0.16 per model)</span><input id="falKey" type="password" autocomplete="off"></label>
+    <label>Meshy key <span class="muted">(20 credits per model)</span><input id="meshyKey" type="password" autocomplete="off"></label>
+    <p class="muted">Keys stay on this PC in data/settings.json. Leave a field empty to keep the saved key; type - to remove it.</p>
+    <div class="row"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
+  </form>
+</dialog>
+<div id="toast" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

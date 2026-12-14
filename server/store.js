@@ -1,0 +1,204 @@
+// Projects and their versions live as plain files under data/, so they are easy to back up.
+// A version is refined in place by chat; each change keeps the previous state in v<n>/undo/<k>/.
+import { mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync, renameSync, cpSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
+import { writeSTL } from "./mesh.js";
+import { write3MF } from "./threemf.js";
+
+export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
+const PROJECTS = join(DATA, "projects");
+const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", meshyKey: "" };
+const MAX_UNDO = 15;
+const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "script.sculta", "images.json", "source.json.gz"];
+
+const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+function writeJson(path, value) {
+  writeFileSync(path + ".tmp", JSON.stringify(value, null, 2));
+  renameSync(path + ".tmp", path);
+}
+function dir(id, n) {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("bad project id");
+  if (n === undefined) return join(PROJECTS, id);
+  if (!/^\d{1,5}$/.test(String(n))) throw new Error("bad version number");
+  return join(PROJECTS, id, `v${+n}`);
+}
+
+export function getSettings() {
+  const p = join(DATA, "settings.json");
+  return existsSync(p) ? { ...DEFAULT_SETTINGS, ...readJson(p) } : { ...DEFAULT_SETTINGS };
+}
+/** What the browser may see: never the keys themselves. */
+export function publicSettings() {
+  const s = getSettings();
+  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY), meshy: !!(s.meshyKey || process.env.MESHY_API_KEY) };
+}
+export function saveSettings(input = {}) {
+  mkdirSync(DATA, { recursive: true });
+  const s = getSettings();
+  if (input.bambuPath) s.bambuPath = String(input.bambuPath);
+  // An empty field keeps the saved key; "-" clears it.
+  for (const k of ["falKey", "meshyKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
+  writeJson(join(DATA, "settings.json"), s);
+  return publicSettings();
+}
+export const apiKey = (name) => (name === "fal" ? getSettings().falKey || process.env.FAL_KEY : getSettings().meshyKey || process.env.MESHY_API_KEY) || "";
+
+export function createProject(name, kind = "design") {
+  const project = { id: randomUUID(), name: String(name || "Untitled").trim().slice(0, 80) || "Untitled", kind, created: new Date().toISOString() };
+  mkdirSync(dir(project.id), { recursive: true });
+  writeJson(join(dir(project.id), "project.json"), project);
+  return project;
+}
+export function getProject(id) {
+  const project = readJson(join(dir(id), "project.json"));
+  const versions = readdirSync(dir(id), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && /^v\d+$/.test(e.name) && existsSync(join(dir(id), e.name, "meta.json")))
+    .map((e) => readJson(join(dir(id), e.name, "meta.json")))
+    .sort((a, b) => a.n - b.n);
+  return { kind: versions[0] ? kindOf(versions[0].mode) : "design", ...project, versions };
+}
+export const kindOf = (mode) => (mode === "relief" ? "art" : ["sculpt", "meshy"].includes(mode) ? "sculpt" : "design");
+
+export function listProjects() {
+  if (!existsSync(PROJECTS)) return [];
+  return readdirSync(PROJECTS)
+    .filter((id) => existsSync(join(PROJECTS, id, "project.json")))
+    .map((id) => {
+      const { versions, ...p } = getProject(id);
+      const last = versions.at(-1);
+      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, colours: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
+    })
+    .sort((a, b) => b.updated.localeCompare(a.updated));
+}
+export function renameProject(id, name) {
+  const p = readJson(join(dir(id), "project.json"));
+  p.name = String(name).trim().slice(0, 80) || p.name;
+  writeJson(join(dir(id), "project.json"), p);
+  return p;
+}
+export const deleteProject = (id) => rmSync(dir(id), { recursive: true, force: true });
+
+/** Writes a version's files. data: { parts, png, script, images, source } */
+function writeFiles(d, name, data) {
+  writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts));
+  writeFileSync(join(d, "model.stl"), writeSTL(data.parts));
+  writeFileSync(join(d, "model.3mf"), write3MF(data.parts, name));
+  if (data.png) writeFileSync(join(d, "preview.png"), data.png);
+  if (data.script) writeFileSync(join(d, "script.sculta"), data.script);
+  if (data.images?.length) writeJson(join(d, "images.json"), data.images);
+  if (data.source) writeFileSync(join(d, "source.json.gz"), gzipSync(JSON.stringify(data.source)));
+}
+const describe = (data) => ({
+  parts: data.parts.map(({ name, slot, color }) => ({ name, slot, color })),
+  hasScript: !!data.script, hasPreview: !!data.png, params: data.params || null,
+});
+
+export function addVersion(id, meta, data) {
+  const n = (getProject(id).versions.at(-1)?.n ?? 0) + 1;
+  const d = dir(id, n);
+  mkdirSync(d, { recursive: true });
+  writeFiles(d, getProject(id).name, data);
+  const full = { ...meta, n, created: new Date().toISOString(), rating: 0, printResult: "untested", notes: "", undo: 0, ...describe(data) };
+  writeJson(join(d, "meta.json"), full);
+  return full;
+}
+
+/** Refines a version in place; the previous state can be restored with undoVersion. */
+export function replaceVersion(id, n, change, data) {
+  const d = dir(id, n), meta = readJson(join(d, "meta.json"));
+  const k = (meta.undo || 0) + 1, keep = join(d, "undo", String(k));
+  mkdirSync(keep, { recursive: true });
+  for (const f of VERSION_FILES) if (existsSync(join(d, f))) cpSync(join(d, f), join(keep, f));
+  for (const f of ["preview.png", "script.sculta"]) if (existsSync(join(d, f)) && !data[f === "preview.png" ? "png" : "script"]) rmSync(join(d, f));
+  rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
+  writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) });
+  const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
+  writeJson(join(d, "meta.json"), full);
+  return full;
+}
+export function undoVersion(id, n) {
+  const d = dir(id, n), meta = readJson(join(d, "meta.json"));
+  const keep = join(d, "undo", String(meta.undo || 0));
+  if (!meta.undo || !existsSync(keep)) throw new Error("nothing to undo");
+  const { rating, printResult, notes } = meta;
+  for (const f of VERSION_FILES) rmSync(join(d, f), { force: true });
+  for (const f of readdirSync(keep)) renameSync(join(keep, f), join(d, f));
+  rmSync(keep, { recursive: true, force: true });
+  const restored = { ...readJson(join(d, "meta.json")), rating, printResult, notes, undo: meta.undo - 1, updated: new Date().toISOString() };
+  writeJson(join(d, "meta.json"), restored);
+  return restored;
+}
+/** Saves the current state of a version as a new version, so chat can keep refining one while the other stays. */
+export function copyVersion(id, n) {
+  const src = dir(id, n), m = (getProject(id).versions.at(-1)?.n ?? 0) + 1, d = dir(id, m);
+  mkdirSync(d, { recursive: true });
+  for (const f of VERSION_FILES) if (existsSync(join(src, f))) cpSync(join(src, f), join(d, f));
+  const meta = { ...readJson(join(src, "meta.json")), n: m, parent: +n, created: new Date().toISOString(), updated: undefined, undo: 0, rating: 0, printResult: "untested", notes: "" };
+  writeJson(join(d, "meta.json"), meta);
+  return meta;
+}
+export function deleteVersion(id, n) {
+  rmSync(dir(id, n), { recursive: true, force: true });
+  if (!getProject(id).versions.length) deleteProject(id);
+}
+
+export function rateVersion(id, n, { rating, printResult, notes }) {
+  const p = join(dir(id, n), "meta.json");
+  const meta = readJson(p);
+  if (rating !== undefined) meta.rating = Math.max(0, Math.min(5, Math.round(+rating) || 0));
+  if (["untested", "good", "failed"].includes(printResult)) meta.printResult = printResult;
+  if (notes !== undefined) meta.notes = String(notes).slice(0, 4000);
+  writeJson(p, meta);
+  return meta;
+}
+export function versionFile(id, n, file) {
+  const p = join(dir(id, n), file);
+  return existsSync(p) ? p : null;
+}
+/** Reference images: images.json, or the single image.json of older versions. */
+export function images(id, n) {
+  const many = versionFile(id, n, "images.json"), one = versionFile(id, n, "image.json");
+  return many ? readJson(many) : one ? [readJson(one)] : [];
+}
+export function source(id, n) {
+  const p = versionFile(id, n, "source.json.gz");
+  return p ? JSON.parse(gunzipSync(readFileSync(p)).toString("utf8")) : null;
+}
+export function versionData(id, n) {
+  const read = (f) => versionFile(id, n, f);
+  return {
+    meta: readJson(read("meta.json")),
+    script: read("script.sculta") ? readFileSync(read("script.sculta"), "utf8") : null,
+    images: images(id, n),
+    png: read("preview.png") ? readFileSync(read("preview.png")) : null,
+  };
+}
+
+/** The conversation about a project: [{ role: "user"|"claude", text, n, at, changed? }] */
+export function chat(id) {
+  const p = join(dir(id), "chat.json");
+  return existsSync(p) ? readJson(p) : [];
+}
+export function addChat(id, message) {
+  const all = chat(id);
+  all.push({ ...message, at: new Date().toISOString() });
+  writeJson(join(dir(id), "chat.json"), all.slice(-200));
+  return all;
+}
+
+/** What the user's ratings teach: their best-rated CAD designs and notes from failed prints. */
+export function lessons(exceptProject) {
+  const all = listProjects().filter((p) => p.id !== exceptProject).flatMap((p) => getProject(p.id).versions.map((v) => ({ ...v, project: p.id })));
+  const favourites = all
+    .filter((v) => v.rating >= 4 && v.hasScript)
+    .sort((a, b) => b.rating - a.rating || b.created.localeCompare(a.created))
+    .slice(0, 2)
+    .map((v) => ({ ...v, script: readFileSync(join(dir(v.project, v.n), "script.sculta"), "utf8") }));
+  const failures = all
+    .filter((v) => (v.printResult === "failed" || (v.rating && v.rating <= 2)) && v.notes)
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .slice(0, 8);
+  return { favourites, failures };
+}

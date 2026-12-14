@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sculta": {
+      "command": "node",
+      "args": ["node_modules/sculta-3d/bin/sculta-mcp.mjs"]
+    }
+  }
+}

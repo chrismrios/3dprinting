@@ -1,1 +1,53 @@
-# 3dprinting
+# Print Studio
+
+Make, view, rate and remake 3D models for a Bambu Lab P2S + 4-colour AMS, from your browser.
+
+## Start
+Double-click `start.cmd`, or run `npm start` and open http://localhost:3456.
+
+**On your phone (Tailscale):** `https://<this-pc>.<your-tailnet>.ts.net:3456/browse.html` is a simple model browser (the server prints the exact link when it starts)
+(view in 3D, rate, download, or open the model in Bambu Studio on the PC); the full app is at the same address
+without `/browse.html`. It is reachable only from devices on your tailnet. Set up once with
+`tailscale serve --bg --https=3456 http://127.0.0.1:3456`; undo with `tailscale serve --https=3456 off`.
+
+Needs Node 22+, Bambu Studio, and the Claude Code CLI signed in (generation uses your Claude plan's usage).
+
+## Colours
+Each model keeps the colours it was designed with (up to 4). The 3MF opens in Bambu Studio as a P2S
+project with those colours in the filament list; load matching spools or swap them there.
+After a major Bambu Studio update, run `node scripts/make-templates.mjs`.
+
+## Ways to make a model
+| Choice | Best for | How | Cost |
+|---|---|---|---|
+| Design | stands, holders, boxes, brackets, signs, name plates | Claude writes a Sculta CAD script from your words and pictures, then reviews the render | Claude usage |
+| Picture → raised art | coins, magnets, badges, keychains, coasters | the picture is traced into smooth colour areas: follow the artwork or put it on a circle/rectangle, flat or raised top, magnet pocket, hang hole. An optional description lets Claude pick the options | free (Claude only for the description) |
+| Sculpted figure | animals, characters, figurines | an image-to-3D AI makes the shape from 1–4 photos; the app stands it up, scales it and cuts a flat base | see below |
+
+Sculpted figure engines:
+- **Import a model file (free):** make the model on a free TRELLIS or Hunyuan3D demo page on Hugging Face,
+  download the GLB and choose it. OBJ and STL work too.
+- **TRELLIS or Hunyuan3D via fal.ai:** listed at about $0.02 and $0.16 per model. Add a fal.ai key in Settings.
+- **Meshy:** about 20 credits per model. Add a Meshy key in Settings.
+
+Keys are kept in `data/settings.json` on this PC (or the FAL_KEY / MESHY_API_KEY environment variables) and are
+never sent to the browser. The services return shape only, so figures come out in one colour; paint colours
+in Bambu Studio if needed. The fal.ai and Meshy connections have only been tested against a stand-in server.
+
+## The loop
+Generate → look → **talk to Claude about the model** (ask questions or ask for changes) → **Open in Bambu Studio**
+→ print → rate it and add print notes. Chat changes refine the current version in place: **Undo** steps back,
+**Save a copy** keeps a version you like as its own version, and **Delete version** or the 🗑 button removes
+things. Everything is kept in `data/projects/`. Editing the Sculta script by hand uses no Claude usage.
+
+## Getting the best results
+- Rate versions and record print results with notes. New designs are shown your best-rated models and the
+  notes from failed prints.
+- Every model reports its estimated colour changes and purge waste. Figurines whose colours run the whole
+  height cost hundreds of swaps; flat designs with colour only in the top layers cost a handful.
+- For a fridge magnet, a 12 × 3 mm disc magnet fits the default pocket settings. Glue it in with CA glue.
+
+## Limits
+- Print checks cover size, watertightness and floating pieces. They do not check overhangs or wall
+  thickness, so look at the slicer preview before printing.
+- Design mode gives stylised organic shapes, not lifelike ones; use Sculpted figure for those.

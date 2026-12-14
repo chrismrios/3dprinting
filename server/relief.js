@@ -1,0 +1,327 @@
+// Image -> flat multi-colour plaque, token or magnet. Runs locally; no AI involved.
+import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors.js";
+import { seat, checkPrintability, openEdges } from "./mesh.js";
+import { traceBorders, OUT } from "./trace.js";
+import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
+
+const MIN_FEATURE_MM = 0.35; // narrower than this will not print with a 0.4 mm nozzle
+const MAX_SIDE = 1200;
+
+/** The image's main colours: the most common colour bins that differ clearly, refined by k-means. */
+function palette(pixels, k) {
+  const bins = new Map();
+  for (const p of pixels) {
+    const key = ((p[0] >> 4) << 8) | ((p[1] >> 4) << 4) | (p[2] >> 4);
+    const b = bins.get(key) ?? [0, 0, 0, 0];
+    b[0] += p[0]; b[1] += p[1]; b[2] += p[2]; b[3]++;
+    bins.set(key, b);
+  }
+  const minCount = pixels.length * 0.002;
+  const centers = [];
+  for (const b of [...bins.values()].sort((a, c) => c[3] - a[3])) {
+    if (centers.length === k || b[3] < minCount) break;
+    const c = [b[0] / b[3], b[1] / b[3], b[2] / b[3]];
+    if (centers.every((o) => distance(o, c) > 6000)) centers.push(c);
+  }
+  const step = Math.max(1, Math.floor(pixels.length / 150000));
+  for (let iter = 0; iter < 10; iter++) {
+    const sum = centers.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < pixels.length; i += step) {
+      const p = pixels[i], s = sum[nearest(p, centers)];
+      s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
+    }
+    sum.forEach((s, i) => { if (s[3]) centers[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+  }
+  return centers;
+}
+
+/** Marks the background: transparency, plus (optionally) the uniform colour around the edge, flood-filled inwards. */
+function findBackground(rgba, w, h, removeBackground, notes) {
+  const px = (i) => [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]];
+  const bg = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) if (rgba[i * 4 + 3] < 128) bg[i] = 1;
+  if (!removeBackground) return bg;
+  const border = [];
+  for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) border.push(y * w, y * w + w - 1);
+  const solid = border.filter((i) => !bg[i]);
+  if (!solid.length) return bg;
+  const [ref] = palette(solid.map(px), 1);
+  const near = (i) => distance(px(i), ref) < 1200;
+  if (solid.filter(near).length < solid.length * 0.6) {
+    notes.push({ level: "warn", text: "The image edge is not one plain colour, so no background was removed" });
+    return bg;
+  }
+  const queue = border.filter((i) => bg[i] || near(i));
+  for (const i of queue) bg[i] = 1;
+  while (queue.length) {
+    const i = queue.pop(), x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < w * h && !bg[j] && near(j)) { bg[j] = 1; queue.push(j); }
+  }
+  return bg;
+}
+
+/** Binary opening with a (2r+1)² square: keeps only parts of the mask at least 2r+1 cells wide. */
+function opening(mask, w, h, r) {
+  const pass = (src, want) => {
+    const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h), full = 2 * r + 1;
+    const run = (get, set, n) => {
+      const pre = new Int32Array(n + 1);
+      for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + get(i);
+      for (let i = 0; i < n; i++) { const s = pre[Math.min(n, i + r + 1)] - pre[Math.max(0, i - r)]; set(i, want === "all" ? s === full : s > 0); }
+    };
+    for (let y = 0; y < h; y++) run((x) => src[y * w + x], (x, v) => { tmp[y * w + x] = v; }, w);
+    for (let x = 0; x < w; x++) run((y) => tmp[y * w + x], (y, v) => { out[y * w + x] = v; }, h);
+    return out;
+  };
+  return pass(pass(mask, "all"), "any");
+}
+
+/** Removes features thinner than the nozzle can print; their cells join the nearest surviving colour. */
+function removeThin(labels, w, h, r, colours) {
+  const lost = new Array(colours).fill(0), total = new Array(colours).fill(0);
+  if (r < 1) return { lost, total };
+  const removed = new Uint8Array(w * h);
+  for (let c = 0; c < colours; c++) {
+    const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0));
+    const kept = opening(mask, w, h, r);
+    for (let i = 0; i < w * h; i++) if (mask[i]) { total[c]++; if (!kept[i]) { removed[i] = 1; lost[c]++; } }
+  }
+  let frontier = [];
+  for (let i = 0; i < w * h; i++) if (labels[i] >= 0 && !removed[i]) frontier.push(i);
+  while (frontier.length) {
+    const next = [];
+    for (const i of frontier) {
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < w * h && removed[j]) { removed[j] = 0; labels[j] = labels[i]; next.push(j); }
+    }
+    frontier = next;
+  }
+  for (let i = 0; i < w * h; i++) if (removed[i]) labels[i] = OUT; // specks floating in the background
+  return { lost, total };
+}
+
+/** Anti-aliasing can create a colour that exists only as hairlines; hand its cells to the neighbours. */
+function removeFringes(labels, w, h, colours) {
+  const solid = (i) => i % w < w - 1 && i + w < w * h && labels[i + 1] === labels[i] && labels[i + w] === labels[i] && labels[i + w + 1] === labels[i];
+  const total = new Array(colours).fill(0), blocks = new Array(colours).fill(0);
+  labels.forEach((v, i) => { if (v >= 0) { total[v]++; if (solid(i)) blocks[v]++; } });
+  const fringe = new Set(total.flatMap((n, c) => (n && blocks[c] / n < 0.15 ? [c] : [])));
+  if (fringe.size === total.filter(Boolean).length) return;
+  for (let pass = 0; pass < 6 && labels.some((v) => fringe.has(v)); pass++) {
+    const src = labels.slice();
+    src.forEach((v, i) => {
+      if (!fringe.has(v)) return;
+      const next = [i % w ? i - 1 : -1, i % w < w - 1 ? i + 1 : -1, i - w, i + w].map((j) => src[j]).find((n) => n >= 0 && !fringe.has(n));
+      if (next !== undefined) labels[i] = next;
+    });
+  }
+}
+
+/** Two cells touching only at a corner would make a non-manifold point; bridge them. */
+function removeDiagonals(labels, w, h) {
+  for (let pass = 0; pass < 100; pass++) {
+    let changed = 0;
+    for (let y = 0; y < h - 1; y++)
+      for (let x = 0; x < w - 1; x++) {
+        const i = [y * w + x, y * w + x + 1, (y + 1) * w + x, (y + 1) * w + x + 1];
+        const [a, b, c, d] = i.map((j) => labels[j]);
+        if (a === d && b !== a && c !== a) { if (a >= 0) labels[i[1]] = a; else labels[i[0]] = b; changed++; }
+        else if (b === c && a !== b && d !== b) { if (b >= 0) labels[i[0]] = b; else labels[i[1]] = a; changed++; }
+      }
+    if (!changed) return;
+  }
+  throw new Error("the image is too noisy to trace; try fewer colours");
+}
+
+/** Settings a description or a chat may change, with their limits. */
+export const RELIEF_PARAMS = {
+  widthMm: "overall width in mm, 15-250",
+  baseMm: "body thickness in mm, 0.6-10",
+  colorMm: "thickness of the colour layer on top in mm, 0.2-5",
+  style: '"flat" (all colours level, flat top) or "raised" (the background/body colour stays low, other colours stand up by colorMm)',
+  backing: '"outline" (follows the artwork), "circle", "rounded" (rounded rectangle) or "rect"',
+  marginMm: "border around the artwork when backing is not outline, 0-30",
+  holeDia: "hang hole for a keyring or string in mm, 0 = none (2-8 typical)",
+  magnetDia: "magnet pocket diameter in mm, 0 = none",
+  magnetDepth: "magnet pocket depth in mm",
+  colors: "maximum colours, 1-4",
+  removeBackground: "true to cut away the plain background around the artwork",
+};
+const BACKINGS = ["outline", "circle", "rounded", "rect"];
+const clamp = (v, lo, hi, d) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : d);
+
+/** Fills in defaults and clamps every setting. */
+export function reliefParams(opts = {}) {
+  return {
+    widthMm: clamp(opts.widthMm, 15, 250, 80),
+    baseMm: clamp(opts.baseMm, 0.6, 10, 3),
+    colorMm: clamp(opts.colorMm, 0.2, 5, 1),
+    style: opts.style === "raised" ? "raised" : "flat",
+    backing: BACKINGS.includes(opts.backing) ? opts.backing : "outline",
+    marginMm: clamp(opts.marginMm, 0, 30, 3),
+    holeDia: clamp(opts.holeDia, 0, 15, 0),
+    magnetDia: clamp(opts.magnetDia, 0, 60, 0),
+    magnetDepth: clamp(opts.magnetDepth, 0, 8, 3),
+    colors: Math.round(clamp(opts.colors, 1, MAX_FILAMENTS, MAX_FILAMENTS)),
+    removeBackground: opts.removeBackground ?? opts.removeWhite ?? true,
+  };
+}
+
+export function buildRelief(image, input) {
+  const opts = reliefParams(input);
+  const { width: W0, height: H0 } = image;
+  const rgba = Buffer.from(image.rgba, "base64");
+  if (!(W0 > 1 && H0 > 1 && W0 <= MAX_SIDE && H0 <= MAX_SIDE) || rgba.length !== W0 * H0 * 4) throw new Error(`bad image data (max ${MAX_SIDE} × ${MAX_SIDE})`);
+  const { widthMm, colorMm, magnetDia, magnetDepth, backing, marginMm, holeDia } = opts;
+  let baseMm = opts.baseMm;
+  const notes = [];
+
+  // Background and crop: the object's width is what the user asked for, not the image's.
+  const bg = findBackground(rgba, W0, H0, opts.removeBackground, notes);
+  let x0 = W0, y0 = H0, x1 = -1, y1 = -1;
+  for (let i = 0; i < W0 * H0; i++) if (!bg[i]) { const x = i % W0, y = (i - x) / W0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) throw new Error("the whole image was treated as background");
+  const aw = x1 - x0 + 1, ah = y1 - y0 + 1;
+  const art = new Int32Array(aw * ah).fill(OUT), pixels = [], at = [];
+  for (let y = 0; y < ah; y++)
+    for (let x = 0; x < aw; x++) {
+      const i = (y + y0) * W0 + x + x0;
+      if (bg[i]) continue;
+      pixels.push([rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]]);
+      at.push(y * aw + x);
+    }
+  const colours = palette(pixels, opts.colors);
+  pixels.forEach((p, i) => { art[at[i]] = nearest(p, colours); });
+  const outlineColour = mostCommon(edgeCells(art, aw, ah).map((i) => art[i]), colours.length);
+
+  // Backing and hang hole are drawn into the same grid as the artwork, so one tracing pass handles everything.
+  const holeRoom = holeDia > 0 ? holeDia + 3 : 0; // hole plus a 1.5 mm wall either side
+  let cell, w, h, labels;
+  if (backing === "outline") {
+    cell = widthMm / aw;
+    [w, h, labels] = [aw, ah, art];
+  } else {
+    let reach = 0; // circle: furthest artwork cell from the centre, in cells
+    if (backing === "circle") for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (art[y * aw + x] >= 0) reach = Math.max(reach, Math.hypot(x + 0.5 - aw / 2, y + 0.5 - ah / 2));
+    const border = Math.max(marginMm, holeRoom ? (backing === "circle" ? holeRoom : 0) : 0);
+    cell = backing === "circle" ? (widthMm / 2 - border) / reach : (widthMm - 2 * marginMm) / aw;
+    if (!(cell > 0)) throw new Error("the border is wider than the whole model; reduce the margin");
+    const m = Math.round(border / cell), top = backing === "circle" ? m : Math.round(Math.max(marginMm, holeRoom ? marginMm + holeRoom : 0) / cell);
+    const R = reach + m;
+    const padX = backing === "circle" ? Math.ceil(R - aw / 2) + 1 : Math.round(marginMm / cell), padTop = backing === "circle" ? Math.ceil(R - ah / 2) + 1 : top, padBottom = backing === "circle" ? padTop : Math.round(marginMm / cell);
+    w = aw + 2 * padX; h = ah + padTop + padBottom;
+    labels = new Int32Array(w * h).fill(OUT);
+    const corner = backing === "rounded" ? Math.min(Math.round(6 / cell), Math.floor(Math.min(w, h) / 4)) : 0;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let solid;
+        if (backing === "circle") solid = Math.hypot(x + 0.5 - w / 2, y + 0.5 - h / 2) <= R;
+        else {
+          const dx = Math.max(0, corner - x - 0.5, x + 0.5 - (w - corner)), dy = Math.max(0, corner - y - 0.5, y + 0.5 - (h - corner));
+          solid = dx * dx + dy * dy <= corner * corner;
+        }
+        if (solid) labels[y * w + x] = outlineColour;
+      }
+    for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (art[y * aw + x] >= 0) labels[(y + padTop) * w + x + padX] = art[y * aw + x];
+  }
+  if (cell * h > 250 || cell * w > 256) throw new Error("the model is too big for the bed at this width; reduce the width");
+  if (holeDia > 0) punchHole(labels, w, h, cell, holeDia, notes);
+
+  const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
+  const { lost, total } = removeThin(labels, w, h, r, colours.length);
+  removeFringes(labels, w, h, colours.length);
+  removeDiagonals(labels, w, h);
+  lost.forEach((n, c) => {
+    if (total[c] && n / total[c] > 0.25)
+      notes.push({ level: "warn", text: `${Math.round((100 * n) / total[c])}% of the ${hex(colours[c])} detail is thinner than ${MIN_FEATURE_MM} mm and was dropped; make it bigger` });
+  });
+
+  const count = colours.map((_, c) => labels.filter((v) => v === c).length);
+  const rimCount = colours.map(() => 0);
+  for (let i = 0; i < w * h; i++) {
+    if (labels[i] < 0) continue;
+    const x = i % w, y = (i - x) / w;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || labels[i - 1] < 0 || labels[i + 1] < 0 || labels[i - w] < 0 || labels[i + w] < 0) rimCount[labels[i]]++;
+  }
+  const raised = opts.style === "raised";
+  // Flat: the body takes the outline colour so the sides continue the border. Raised: the background colour,
+  // which with a backing shape is the backing itself.
+  const bodyColour = raised && backing === "outline" ? count.indexOf(Math.max(...count)) : rimCount.indexOf(Math.max(...rimCount));
+
+  if (magnetDia > 0 && magnetDepth > 0) baseMm = Math.max(baseMm, magnetDepth + 1);
+  const settings = { colours, count, cell, raised, bodyColour, baseMm, colorMm, magnetDia, magnetDepth, size: [w * cell, h * cell] };
+
+  // Each border may move up to the tolerance; below half a cell, two borders one cell apart cannot cross.
+  // If something still goes wrong, the exact pixel outline is always valid.
+  const before = notes.length;
+  for (const tolerance of [0.45, 0]) {
+    notes.length = before;
+    const parts = solids(traceBorders(labels, w, h, tolerance), settings, notes);
+    if (tolerance === 0 || parts.every((p) => openEdges(p) === 0)) {
+      assignFilaments(parts);
+      seat(parts);
+      return { parts, params: opts, checks: [...checkPrintability(parts), ...notes] };
+    }
+  }
+}
+
+const mostCommon = (values, n) => { const c = new Array(n).fill(0); for (const v of values) if (v >= 0) c[v]++; return c.indexOf(Math.max(...c)); };
+
+/** Cells of the artwork that touch the background or the image edge. */
+function edgeCells(labels, w, h) {
+  const out = [];
+  for (let i = 0; i < w * h; i++) {
+    if (labels[i] < 0) continue;
+    const x = i % w, y = (i - x) / w;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || labels[i - 1] < 0 || labels[i + 1] < 0 || labels[i - w] < 0 || labels[i + w] < 0) out.push(i);
+  }
+  return out;
+}
+
+/** A round hole near the top centre, where a 1.5 mm wall of solid material fits all around it. */
+function punchHole(labels, w, h, cell, holeDia, notes) {
+  const r = holeDia / 2 / cell, R = (holeDia / 2 + 1.5) / cell, cx = w / 2;
+  const solidDisc = (cy) => {
+    for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++)
+      for (let x = Math.floor(cx - R); x <= Math.ceil(cx + R); x++)
+        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= R && (x < 0 || y < 0 || x >= w || y >= h || labels[y * w + x] < 0)) return false;
+    return true;
+  };
+  for (let cy = R; cy < h - R; cy += 0.5) {
+    if (!solidDisc(cy)) continue;
+    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
+        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) labels[y * w + x] = OUT;
+    notes.push({ level: "ok", text: `Hang hole ${holeDia} mm at the top` });
+    return;
+  }
+  throw new Error("no room for the hang hole; use a backing shape or a smaller hole");
+}
+
+function solids(borders, { colours, count, cell, raised, bodyColour, baseMm, colorMm, magnetDia, magnetDepth, size }, notes) {
+  const toMm = (loops) => loops.map((l) => l.map(([x, y]) => [+(x * cell).toFixed(4), +(y * cell).toFixed(4)]));
+  const outline = nestOriented(toMm(borders.loops((a, b) => (a !== OUT && b === OUT ? 1 : a === OUT && b !== OUT ? -1 : 0))));
+
+  const parts = [];
+  const body = { positions: [], triangles: [] };
+  if (magnetDia > 0 && magnetDepth > 0) {
+    const cx = size[0] / 2, cy = size[1] / 2, pocket = circle(cx, cy, magnetDia / 2 + 0.15, 72);
+    const host = outline.find((s) => pocket.every((p) => inside(p, s.outer)) && s.holes.every((hole) => !pocket.some((p) => inside(p, hole))));
+    if (!host) throw new Error("the magnet pocket does not fit inside the shape; use a smaller magnet");
+    extrudeShapes(outline.map((s) => (s === host ? { outer: s.outer, holes: [...s.holes, pocket] } : s)), 0, magnetDepth, body);
+    extrudeShapes(outline, magnetDepth, baseMm, body);
+    notes.push({ level: "ok", text: `Magnet pocket ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep under the centre; glue the magnet in` });
+  } else extrudeShapes(outline, 0, baseMm, body);
+  parts.push({ name: "body", color: hex(colours[bodyColour]), ...body });
+
+  colours.forEach((c, label) => {
+    if (!count[label] || (raised && label === bodyColour)) return;
+    const shapes = nestOriented(toMm(borders.loops((a, b) => (a === label ? 1 : b === label ? -1 : 0))));
+    const mesh = extrudeShapes(shapes, baseMm, baseMm + colorMm);
+    if (mesh.triangles.length) parts.push({ name: `colour-${parts.length}`, color: hex(c), ...mesh });
+  });
+  return parts;
+}

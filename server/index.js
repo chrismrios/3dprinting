@@ -1,0 +1,146 @@
+// Local-only web server. It can start Claude and Bambu Studio, so it never listens beyond localhost.
+import { createServer } from "node:http";
+import { createReadStream, existsSync } from "node:fs";
+import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as store from "./store.js";
+import { generate } from "./generate.js";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const jobs = new Map();
+
+// Besides localhost, accept this machine's own Tailscale name (reached via "tailscale serve", tailnet only).
+function tailscaleName() {
+  try {
+    const bin = process.platform === "win32" ? "C:\\Program Files\\Tailscale\\tailscale.exe" : "tailscale";
+    const name = JSON.parse(execFileSync(bin, ["status", "--json"], { timeout: 5000, windowsHide: true })).Self?.DNSName;
+    return name ? name.replace(/\.$/, "").toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+const HOSTS = new Set(["localhost", "127.0.0.1", ...(process.env.PRINT_STUDIO_TAILSCALE === "0" ? [] : [tailscaleName()]).filter(Boolean)]);
+
+function send(res, status, body) {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+function file(res, path, extra = {}) {
+  res.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream", "Cache-Control": "no-cache", ...extra });
+  createReadStream(path).pipe(res);
+}
+async function body(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    if ((size += c.length) > 120e6) throw new Error("request too large");
+    chunks.push(c);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+function startJob(input) {
+  const running = [...jobs.values()].filter((j) => !j.finished).length;
+  if (running >= 2) throw new Error("two generations are already running; wait or cancel one");
+  const job = { id: randomUUID(), events: [], listeners: new Set(), finished: false, abort: new AbortController() };
+  jobs.set(job.id, job);
+  const emit = (e) => {
+    if (e.type !== "token") job.events.push(e); // tokens are live-only
+    for (const res of job.listeners) res.write(`data: ${JSON.stringify(e)}\n\n`);
+  };
+  generate(input, emit, job.abort.signal)
+    .catch((err) => emit({ type: "error", text: job.abort.signal.aborted ? "Cancelled" : err.message }))
+    .finally(() => {
+      job.finished = true;
+      for (const res of job.listeners) res.end();
+      setTimeout(() => jobs.delete(job.id), 600000).unref();
+    });
+  return job.id;
+}
+
+function openInBambu(id, n) {
+  const model = store.versionFile(id, n, "model.3mf");
+  const { bambuPath } = store.getSettings();
+  if (!model) throw new Error("no 3MF for that version");
+  if (!/bambu-studio\.exe$|orca-slicer\.exe$/i.test(bambuPath) || !existsSync(bambuPath))
+    throw new Error(`Bambu Studio not found at ${bambuPath}. Fix the path in Settings.`);
+  spawn(bambuPath, [model], { detached: true, stdio: "ignore" }).unref();
+}
+
+async function api(req, res, path) {
+  const parts = path.split("/").slice(2);
+  const [a, id, b, n, c] = parts;
+  const m = req.method;
+  if (a === "settings" && m === "GET") return send(res, 200, store.publicSettings());
+  if (a === "settings" && m === "PUT") return send(res, 200, store.saveSettings(await body(req)));
+  if (a === "projects") {
+    if (!id && m === "GET") return send(res, 200, store.listProjects());
+    if (id && !b && m === "GET") return send(res, 200, store.getProject(id));
+    if (id && !b && m === "PUT") return send(res, 200, store.renameProject(id, (await body(req)).name));
+    if (id && !b && m === "DELETE") return store.deleteProject(id), send(res, 200, {});
+    if (b === "chat" && m === "GET") return send(res, 200, store.chat(id));
+    if (b === "v" && n) {
+      if (!c && m === "GET") return send(res, 200, { script: store.versionData(id, n).script });
+      if (!c && m === "PUT") return send(res, 200, store.rateVersion(id, n, await body(req)));
+      if (!c && m === "DELETE") return store.deleteVersion(id, n), send(res, 200, {});
+      if (c === "undo" && m === "POST") return send(res, 200, store.undoVersion(id, n));
+      if (c === "copy" && m === "POST") return send(res, 200, store.copyVersion(id, n));
+      if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
+      if (["mesh.json", "model.stl", "model.3mf", "preview.png"].includes(c) && m === "GET") {
+        const p = store.versionFile(id, n, c);
+        if (!p) return send(res, 404, { error: "not found" });
+        const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
+        return file(res, p, c.startsWith("model.") ? { "Content-Disposition": `attachment; filename="${safe}-v${+n}${extname(c)}"` } : {});
+      }
+    }
+  }
+  if (a === "jobs") {
+    if (!id && m === "POST") return send(res, 202, { id: startJob(await body(req)) });
+    const job = jobs.get(id);
+    if (!job) return send(res, 404, { error: "no such job" });
+    if (m === "DELETE") return job.abort.abort(), send(res, 200, {});
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    for (const e of job.events) res.write(`data: ${JSON.stringify(e)}\n\n`);
+    if (job.finished) return res.end();
+    job.listeners.add(res);
+    return res.on("close", () => job.listeners.delete(res));
+  }
+  return send(res, 404, { error: "not found" });
+}
+
+export function createApp() {
+  return createServer(async (req, res) => {
+    try {
+      // Reject other hostnames (DNS rebinding) and cross-site writes.
+      const host = (req.headers.host || "").replace(/:\d+$/, "");
+      if (!HOSTS.has(host.toLowerCase())) return send(res, 403, { error: "forbidden host" });
+      const origin = req.headers.origin;
+      if (req.method !== "GET" && origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "forbidden origin" });
+      if (["POST", "PUT"].includes(req.method) && !/^application\/json/.test(req.headers["content-type"] || ""))
+        return send(res, 415, { error: "JSON only" });
+
+      const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+      if (path.startsWith("/api/")) return await api(req, res, path);
+      const [base, rel] = path.startsWith("/vendor/three/")
+        ? [join(ROOT, "node_modules", "three"), path.slice("/vendor/three/".length)]
+        : [join(ROOT, "web"), path === "/" ? "index.html" : path.slice(1)];
+      const target = normalize(join(base, rel));
+      if (!target.startsWith(base + sep) || !existsSync(target) || !extname(target)) return send(res, 404, { error: "not found" });
+      return file(res, target);
+    } catch (err) {
+      if (!res.headersSent) send(res, 400, { error: err.message });
+      else res.end();
+    }
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv[1])) {
+  const port = +process.env.PORT || 3456;
+  createApp().listen(port, "127.0.0.1", () => {
+    console.log(`Print Studio: http://localhost:${port}`);
+    for (const h of HOSTS) if (h.endsWith(".ts.net")) console.log(`On your tailnet: https://${h}:${port}  (phone browser: /browse.html)`);
+  });
+}

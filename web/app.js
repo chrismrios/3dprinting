@@ -1,0 +1,318 @@
+import { createViewer } from "./viewer.js";
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const viewer = createViewer($("#viewer"));
+const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], chatPics: [] };
+const KIND_ICON = { design: "🔧", art: "🪙", sculpt: "🐕" };
+const CHAT_HINT = {
+  design: "Make the lip 2 mm taller and add a 6 mm notch for the cable… or ask a question",
+  art: "Make it a 50 mm round keychain with a 4 mm hole… or ask a question",
+  sculpt: "Make it 60 mm tall and cut a flatter base… or ask a question",
+};
+
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api/" + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body && JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+let toastTimer;
+function toast(text) {
+  $("#toast").textContent = text;
+  $("#toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("#toast").hidden = true), 6000);
+}
+const guard = (fn) => async (...args) => { try { await fn(...args); } catch (e) { toast(e.message); } };
+
+// ---------- pictures ----------
+function fileToCanvas(file, maxSide) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = el("canvas", { width: Math.max(2, Math.round(img.width * k)), height: Math.max(2, Math.round(img.height * k)) });
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(img.src);
+      resolve(canvas);
+    };
+    img.onerror = () => reject(new Error(`Could not read ${file.name}`));
+    img.src = URL.createObjectURL(file);
+  });
+}
+const base64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const asImage = async (file, maxSide = 1400) => ({ mediaType: "image/png", data: (await fileToCanvas(file, maxSide)).toDataURL("image/png").split(",")[1] });
+
+async function addPics(list, files, max, box) {
+  for (const f of files) if (list.length < max) list.push({ file: f, thumb: (await fileToCanvas(f, 160)).toDataURL() });
+  if (files.length && list.length >= max) toast(`Up to ${max} picture${max > 1 ? "s" : ""}`);
+  showPics(list, box);
+}
+function showPics(list, box) {
+  box.replaceChildren(...list.map((p, i) => el("span", { className: "pic" }, el("img", { src: p.thumb, alt: "" }),
+    el("button", { type: "button", textContent: "×", title: "Remove", onclick: () => { list.splice(i, 1); showPics(list, box); } }))));
+}
+const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
+
+// ---------- kinds ----------
+function setKind(kind) {
+  state.kind = kind;
+  for (const b of $("#kinds").children) b.classList.toggle("on", b.dataset.kind === kind);
+  for (const e of document.querySelectorAll("[data-for]")) e.hidden = !e.dataset.for.split(" ").includes(kind);
+  state.pics.splice(MAX_PICS[kind]);
+  showPics(state.pics, $("#picList"));
+  $("#pics").multiple = MAX_PICS[kind] > 1;
+  updateEngine();
+}
+function updateEngine() {
+  const engine = $("#engine").value;
+  const notes = {
+    trellis: "Sends the photos to fal.ai (about $0.02 per model). Several photos are combined into one model.",
+    hunyuan: "Sends the first photo to fal.ai (about $0.16 per model). Good detail from a single clear photo.",
+    meshy: "Sends the photos to Meshy (20 credits per model, or more).",
+    import: "Free. Bring a model made elsewhere; the photos are kept as reference for Claude.",
+  };
+  $("#engineNote").textContent = notes[engine] || "";
+  $("#importBox").hidden = engine !== "import";
+  $("#perPhotoBox").hidden = engine === "import" || engine === "hunyuan";
+}
+
+async function loadSettings() {
+  state.settings = await api("settings");
+  const s = state.settings, opts = [
+    ["trellis", "TRELLIS · fal.ai", s.fal], ["hunyuan", "Hunyuan3D 2 · fal.ai", s.fal], ["meshy", "Meshy", s.meshy], ["import", "Import a model file (free)", true],
+  ];
+  const keep = $("#engine").value;
+  $("#engine").replaceChildren(...opts.map(([v, label, ok]) => el("option", { value: v, textContent: ok ? label : `${label} (add key in Settings)`, disabled: !ok })));
+  $("#engine").value = opts.find(([v, , ok]) => v === keep && ok) ? keep : opts.find(([, , ok]) => ok)[0];
+  updateEngine();
+}
+
+async function loadLibrary() {
+  const list = await api("projects");
+  $("#library").replaceChildren(...list.map((p) => el("li", {
+    className: p.id === state.project?.id ? "on" : "",
+    onclick: guard(() => openProject(p.id)),
+  }, el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
+  el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })),
+  el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }))));
+}
+async function deleteProject(p) {
+  if (!confirm(`Delete "${p.name}" and all its versions?`)) return;
+  await api(`projects/${p.id}`, "DELETE");
+  if (state.project?.id === p.id) { state.project = null; await showVersion(null); }
+  await loadLibrary();
+}
+
+// ---------- project ----------
+async function openProject(id, n) {
+  state.project = await api(`projects/${id}`);
+  const v = state.project.versions.find((x) => x.n === n) || state.project.versions.at(-1);
+  await showVersion(v);
+  await loadLibrary();
+}
+const url = (file) => `/api/projects/${state.project.id}/v/${state.version.n}/${file}?t=${encodeURIComponent(state.version.updated || state.version.created)}`;
+const showChecks = (checks) => $("#checks").replaceChildren(...checks.map((c) => el("li", { className: c.level, textContent: c.text })));
+
+async function showVersion(v) {
+  state.version = v;
+  $("#right").hidden = !v;
+  $("#empty").hidden = !!v;
+  history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
+  if (!v) return viewer.show([]);
+  const kind = state.project.kind;
+  $("#title").textContent = `${KIND_ICON[kind] || ""} ${state.project.name}`;
+  $("#versions").replaceChildren(...state.project.versions.map((x) => el("button", {
+    textContent: `v${x.n}${x.rating ? " ★" + x.rating : ""}${x.printResult === "good" ? " ✓" : x.printResult === "failed" ? " ✗" : ""}`,
+    title: x.summary || x.prompt, className: x.n === v.n ? "on" : "", onclick: guard(() => showVersion(x)),
+  })));
+  $("#undoBtn").disabled = !v.undo;
+  $("#summary").textContent = v.summary || v.prompt || "";
+  showChecks(v.checks);
+  $("#legend").replaceChildren(...v.parts.map((p) => el("span", {}, el("span", { className: "dot", style: `background:${p.color}` }), ` ${p.name}`)));
+  $("#dl3mf").href = url("model.3mf");
+  $("#dlStl").href = url("model.stl");
+  $("#stars").replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", { textContent: i <= v.rating ? "★" : "☆", title: `${i} star`, onclick: guard(() => rate({ rating: i === v.rating ? 0 : i })) })));
+  $("#printResult").value = v.printResult;
+  $("#notes").value = v.notes;
+  $("#chatInput").placeholder = CHAT_HINT[kind] || CHAT_HINT.design;
+  $("#scriptBox").hidden = !v.hasScript;
+  await showChat();
+  const parts = await (await fetch(url("mesh.json"))).json();
+  if (state.version !== v) return; // user moved on while loading
+  viewer.show(parts);
+  $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
+}
+
+async function showChat() {
+  const messages = await api(`projects/${state.project.id}/chat`);
+  $("#chat").replaceChildren(...messages.map((m) => el("div", { className: `msg ${m.role}` },
+    el("div", { className: "who", textContent: `${m.role === "user" ? "You" : "Claude"} · v${m.n}${m.pictures ? ` · ${m.pictures} picture${m.pictures > 1 ? "s" : ""}` : ""}${m.changed ? " · changed the model" : ""}` }),
+    el("div", { textContent: m.text }))));
+  $("#chat").scrollTop = $("#chat").scrollHeight;
+}
+
+async function rate(change) {
+  const meta = await api(`projects/${state.project.id}/v/${state.version.n}`, "PUT", change);
+  state.project.versions[state.project.versions.findIndex((x) => x.n === meta.n)] = meta;
+  state.version = meta;
+  $("#stars").replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", { textContent: i <= meta.rating ? "★" : "☆", onclick: guard(() => rate({ rating: i === meta.rating ? 0 : i })) })));
+  await loadLibrary();
+}
+
+// ---------- jobs ----------
+function setBusy(busy) {
+  for (const id of ["#createBtn", "#sendBtn", "#runBtn"]) $(id).disabled = busy;
+  $("#progress").hidden = !busy;
+}
+async function run(job) {
+  setBusy(true);
+  $("#stream").textContent = "";
+  $("#status").textContent = "Starting…";
+  try {
+    const { id } = await api("jobs", "POST", job);
+    state.job = id;
+    return await new Promise((resolve, reject) => {
+      const source = new EventSource(`/api/jobs/${id}`);
+      const stop = (fn, x) => { source.close(); fn(x); };
+      source.onmessage = (m) => {
+        const e = JSON.parse(m.data);
+        if (e.type === "status") $("#status").textContent = e.text;
+        if (e.type === "token") { const s = $("#stream"); s.textContent = (s.textContent + e.text).slice(-4000); s.scrollTop = s.scrollHeight; }
+        if (e.type === "preview") { viewer.show(e.parts); $("#empty").hidden = true; }
+        if (e.type === "error") stop(reject, new Error(e.text));
+        if (e.type === "done") stop(resolve, e);
+      };
+      source.onerror = () => stop(reject, new Error("Lost connection to the server"));
+    });
+  } finally {
+    state.job = null;
+    setBusy(false);
+  }
+}
+
+$("#createForm").onsubmit = guard(async (event) => {
+  event.preventDefault();
+  const kind = state.kind, job = { name: $("#name").value };
+  if (kind === "design") {
+    if (!$("#prompt").value.trim() && !state.pics.length) throw new Error("Describe it or add a picture");
+    Object.assign(job, { mode: "cad", prompt: $("#prompt").value, model: $("#model").value, selfCheck: $("#selfCheck").checked,
+      images: await Promise.all(state.pics.map((p) => asImage(p.file))) });
+  }
+  if (kind === "art") {
+    if (!state.pics.length) throw new Error("Choose a picture");
+    const file = state.pics[0].file, canvas = await fileToCanvas(file, 1000);
+    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+    const v = (id) => $(id).value;
+    Object.assign(job, {
+      mode: "relief", prompt: $("#artPrompt").value, model: $("#model").value,
+      images: $("#artPrompt").value.trim() ? [await asImage(file, 800)] : [],
+      relief: {
+        image: { width: canvas.width, height: canvas.height, rgba: base64(data) },
+        widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), holeDia: v("#holeDia"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
+      },
+    });
+    job.name ||= file.name.replace(/\.\w+$/, "");
+  }
+  if (kind === "sculpt") {
+    const engine = $("#engine").value;
+    const sculpt = { engine, perPhoto: $("#perPhoto").checked, params: { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value } };
+    if (engine === "import") {
+      const f = $("#modelFile").files[0];
+      if (!f) throw new Error("Choose the model file");
+      sculpt.file = { name: f.name, data: base64(new Uint8Array(await f.arrayBuffer())) };
+      job.name ||= f.name.replace(/\.\w+$/, "");
+    } else if (!state.pics.length) throw new Error("Add at least one photo");
+    Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map((p) => asImage(p.file, 1024))) });
+    job.name ||= state.pics[0]?.file.name.replace(/\.\w+$/, "") || "Figure";
+  }
+  const done = await run(job);
+  await openProject(done.projectId, done.n);
+});
+
+$("#sendBtn").onclick = guard(async () => {
+  const message = $("#chatInput").value.trim();
+  if (!message) throw new Error("Write a message first");
+  const { project, version } = state;
+  const images = await Promise.all(state.chatPics.map((p) => asImage(p.file)));
+  $("#chat").append(el("div", { className: "msg user pending" }, el("div", { className: "who", textContent: "You" }), el("div", { textContent: message })));
+  $("#chat").scrollTop = $("#chat").scrollHeight;
+  $("#chatInput").value = "";
+  try {
+    const done = await run({ mode: "chat", projectId: project.id, n: version.n, message, images, model: $("#model").value, selfCheck: $("#selfCheck").checked });
+    state.chatPics.length = 0;
+    showPics(state.chatPics, $("#chatPics"));
+    await openProject(project.id, done.n);
+  } catch (e) {
+    $("#chatInput").value = message;
+    await showChat();
+    throw e;
+  }
+});
+$("#chatInput").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("#sendBtn").click(); };
+$("#chatFiles").onchange = guard(async () => { await addPics(state.chatPics, [...$("#chatFiles").files], 4, $("#chatPics")); $("#chatFiles").value = ""; });
+$("#pics").onchange = guard(async () => {
+  if (state.kind === "art") state.pics.length = 0;
+  await addPics(state.pics, [...$("#pics").files], MAX_PICS[state.kind], $("#picList"));
+  $("#pics").value = "";
+});
+
+$("#runBtn").onclick = guard(async () => {
+  const done = await run({ mode: "script", projectId: state.project.id, n: state.version.n, script: $("#script").value });
+  await openProject(done.projectId, done.n);
+});
+$("#undoBtn").onclick = guard(async () => { const m = await api(`projects/${state.project.id}/v/${state.version.n}/undo`, "POST", {}); await openProject(state.project.id, m.n); toast("Undone"); });
+$("#copyBtn").onclick = guard(async () => { const m = await api(`projects/${state.project.id}/v/${state.version.n}/copy`, "POST", {}); await openProject(state.project.id, m.n); toast(`Saved as v${m.n}; chat now refines v${m.n}`); });
+$("#deleteVersionBtn").onclick = guard(async () => {
+  const { project, version } = state;
+  const last = project.versions.length === 1;
+  if (!confirm(last ? `v${version.n} is the only version; this deletes "${project.name}". Continue?` : `Delete v${version.n}?`)) return;
+  await api(`projects/${project.id}/v/${version.n}`, "DELETE");
+  if (last) { state.project = null; await showVersion(null); await loadLibrary(); }
+  else await openProject(project.id);
+});
+$("#cancelBtn").onclick = guard(() => state.job && api(`jobs/${state.job}`, "DELETE"));
+$("#newBtn").onclick = guard(async () => {
+  $("#createForm").reset();
+  state.pics.length = 0;
+  showPics(state.pics, $("#picList"));
+  state.project = null;
+  await showVersion(null);
+  await loadLibrary();
+  await loadSettings();
+  setKind(state.kind);
+});
+$("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
+$("#engine").onchange = updateEngine;
+$("#printResult").onchange = guard(() => rate({ printResult: $("#printResult").value }));
+$("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
+$("#openBtn").onclick = guard(async () => { await api(`projects/${state.project.id}/v/${state.version.n}/open`, "POST", {}); toast("Opening in Bambu Studio…"); });
+$("#renameBtn").onclick = guard(async () => {
+  const name = prompt("Model name", state.project.name);
+  if (!name) return;
+  await api(`projects/${state.project.id}`, "PUT", { name });
+  await openProject(state.project.id, state.version.n);
+});
+$("#deleteBtn").onclick = guard(() => deleteProject(state.project));
+$("#settingsBtn").onclick = () => {
+  $("#bambuPath").value = state.settings.bambuPath;
+  $("#falKey").value = $("#meshyKey").value = "";
+  $("#falKey").placeholder = state.settings.fal ? "saved" : "not set";
+  $("#meshyKey").placeholder = state.settings.meshy ? "saved" : "not set";
+  $("#settings").showModal();
+};
+$("#settings").onclose = guard(async () => {
+  if ($("#settings").returnValue !== "save") return;
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value, meshyKey: $("#meshyKey").value });
+  await loadSettings();
+  toast("Settings saved");
+});
+
+setKind("design");
+guard(async () => {
+  await loadSettings();
+  await loadLibrary();
+  if (location.hash.length > 1) await openProject(location.hash.slice(1));
+})();
