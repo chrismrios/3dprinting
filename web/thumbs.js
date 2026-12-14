@@ -7,9 +7,11 @@ const queue = [];
 let busy = false;
 
 /** An <img> for a project from /api/projects. */
-export function thumbImage(p, className = "thumb") {
+export function thumbImage(p, className = "thumb", size = 0) {
   const base = `/api/projects/${p.id}/v/${p.latest}/`;
   const img = Object.assign(document.createElement("img"), { className, alt: "", loading: "lazy", decoding: "async" });
+  // Sized here as well as in CSS: a phone holding an old style sheet must not show it full size.
+  if (size) Object.assign(img.style, { width: size + "px", height: size + "px", flex: "none", objectFit: "contain" });
   if (!p.latest) return img;
   if (p.preview) img.src = base + "preview.png";
   else if (p.thumb) img.src = base + "thumb.png";
