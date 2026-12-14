@@ -251,6 +251,86 @@ test("sculpt: gaps are closed and simplifying keeps the surface watertight", asy
   assert.equal(openEdges(mesh), 0);
 });
 
+/** A GLB from a Z-up mesh, stored Y-up, with optional per-vertex UVs and an embedded PNG texture. */
+function meshGLB({ positions: P, triangles: T }, uv, png) {
+  const pos = new Float32Array(P.length);
+  for (let i = 0; i < P.length; i += 3) pos.set([P[i], P[i + 2], -P[i + 1]], i);
+  const chunks = [Buffer.from(pos.buffer), Buffer.from(new Uint32Array(T).buffer)];
+  if (uv) chunks.push(Buffer.from(new Float32Array(uv).buffer));
+  if (png) chunks.push(png);
+  const views = [], at = [0];
+  chunks.forEach((c, i) => { views.push({ buffer: 0, byteOffset: at[i], byteLength: c.length }); at.push(at[i] + c.length + ((4 - (c.length % 4)) % 4)); });
+  const bin = Buffer.concat(chunks.flatMap((c) => [c, Buffer.alloc((4 - (c.length % 4)) % 4)]));
+  const prim = { attributes: { POSITION: 0 }, indices: 1, ...(uv && { material: 0 }) };
+  if (uv) prim.attributes.TEXCOORD_0 = 2;
+  const gltf = {
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [prim] }],
+    buffers: [{ byteLength: bin.length }], bufferViews: views,
+    accessors: [{ bufferView: 0, componentType: 5126, count: P.length / 3, type: "VEC3" }, { bufferView: 1, componentType: 5125, count: T.length, type: "SCALAR" },
+      ...(uv ? [{ bufferView: 2, componentType: 5126, count: uv.length / 2, type: "VEC2" }] : [])],
+    ...(png && { images: [{ bufferView: 3, mimeType: "image/png" }], textures: [{ source: 0 }], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }] }),
+  };
+  let json = Buffer.from(JSON.stringify(gltf));
+  json = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
+  const head = Buffer.alloc(12); head.write("glTF", 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + json.length + 8 + bin.length, 8);
+  const chunk = (data, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.write(type, 4, "ascii"); return Buffer.concat([h, data]); };
+  return Buffer.concat([head, chunk(json, "JSON"), chunk(bin, "BIN\0")]);
+}
+
+test("sculpt colour: a textured model is painted in its own colours and the 3MF carries Bambu paint", async () => {
+  const { readMesh, buildSculpt } = await import("../server/sculpt.js");
+  const { openEdges } = await import("../server/mesh.js");
+  const { PNG } = await import("pngjs");
+  const { parts: [ball] } = await runScript("s = sphere(20)");
+  const img = new PNG({ width: 2, height: 1 });
+  img.data.set([220, 30, 30, 255, 30, 40, 210, 255]); // red | blue
+  const uv = [];
+  for (let i = 0; i < ball.positions.length; i += 3) uv.push(ball.positions[i] > 0 ? 0.75 : 0.25, 0.5); // +x blue, -x red
+  const src = readMesh(meshGLB(ball, uv, PNG.sync.write(img)), "m.glb");
+  assert.ok(src.colors?.length === src.positions.length, "colours read from the texture");
+  const plain = buildSculpt(src, { heightMm: 40 });
+  assert.equal(plain.parts[0].paint, undefined); // colour is opt-in
+  const r = buildSculpt(src, { heightMm: 40, colors: 2 });
+  const [part] = r.parts;
+  assert.equal(Object.keys(part.palette).length, 2);
+  const shades = Object.values(part.palette).map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)));
+  assert.ok(shades.some(([r, , b]) => r > 150 && b < 90) && shades.some(([r, , b]) => b > 150 && r < 90), JSON.stringify(part.palette));
+  // Each half of the ball takes its own colour.
+  const P = part.positions, T = part.triangles, side = { 1: [0, 0], 2: [0, 0] };
+  for (let t = 0; t < T.length; t += 3) { const x = (P[T[t] * 3] + P[T[t + 1] * 3] + P[T[t + 2] * 3]) / 3; side[part.paint[t / 3]][x > 0 ? 1 : 0]++; }
+  const pure = Object.values(side).map(([neg, pos]) => Math.max(neg, pos) / (neg + pos));
+  assert.ok(pure.every((f) => f > 0.85), JSON.stringify(side)); // a coarse ball: the border band is a big share
+  assert.equal(openEdges(part), 0);
+  assert.ok(r.checks.some((c) => c.text === "Uses 2 colours"), JSON.stringify(r.checks));
+  const zip = unzipSync(write3MF(r.parts, "ball"));
+  const model = strFromU8(zip["3D/3dmodel.model"]), settings = JSON.parse(strFromU8(zip["Metadata/project_settings.config"]));
+  assert.ok(model.includes('paint_color="8"'));
+  assert.equal(settings.filament_colour.length, 2);
+  assert.equal(settings.enable_support, "1");
+});
+
+test("sculpt: symmetry mirrors one half into a closed, symmetric figure; photos keep their views", async () => {
+  const { buildSculpt, findSymmetry, viewSet, falRequest } = await import("../server/sculpt.js");
+  const { openEdges } = await import("../server/mesh.js");
+  const { parts: [body] } = await runScript("b = box(40, 24, 30, z0=0)");
+  const { parts: [bump] } = await runScript("s = sphere(6) | move(16, 6, 22)");
+  const n = body.positions.length / 3;
+  const src = { positions: [...body.positions, ...bump.positions], triangles: [...body.triangles, ...bump.triangles.map((v) => v + n)], yUp: false };
+  for (const symmetry of ["a", "b"]) {
+    const [part] = buildSculpt(src, { heightMm: 30, baseCutMm: 0, symmetry }).parts;
+    assert.equal(openEdges(part), 0, `side ${symmetry} closed`);
+    assert.ok(findSymmetry(part.positions).error < 0.002, `side ${symmetry} symmetric`);
+  }
+  const img = (view) => ({ mediaType: "image/png", data: "eA==", view });
+  const set = viewSet([img("skip"), img("back"), img("front"), img("left")]);
+  assert.equal(set.front.view, "front");
+  assert.deepEqual(set.views.map((v) => v.view), ["back", "left"]);
+  assert.throws(() => viewSet([img("front"), img("back"), img("back")]), /two photos/);
+  const [, input] = falRequest("best", [img("skip"), img("front"), img("back")], true);
+  assert.deepEqual(input.view_images.map((v) => v.view), ["back"]);
+  assert.equal(input.generate_type, "Normal");
+});
+
 test("sculpt: OBJ and STL files import", async () => {
   const { readMesh, buildSculpt } = await import("../server/sculpt.js");
   const obj = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
@@ -306,4 +386,10 @@ test("parts keep their own colours; extras beyond four are merged", async () => 
   const r = await runScript(script);
   assert.deepEqual(r.parts.map((p) => p.slot), [1, 2, 3, 4, 1]);
   assert.equal(r.parts[0].color, "#ff8000");
+});
+
+test("sculpt: single-photo tiers use the photo marked front", async () => {
+  const { falRequest } = await import("../server/sculpt.js");
+  const [, input] = falRequest("draft", [{ mediaType: "image/png", data: "AA==", view: "skip" }, { mediaType: "image/png", data: "BB==", view: "front" }]);
+  assert.equal(input.image_url, "data:image/png;base64,BB==");
 });

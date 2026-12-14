@@ -73,17 +73,36 @@ function updateEngine() {
   $("#connectBox").hidden = connected;
   $("#importBox").hidden = engine !== "import";
   $("#perPhotoBox").hidden = !tier || tier.multi === "views" || !connected;
+  $("#colourBox").hidden = !tier || !connected;
+  const best = state.kind === "sculpt" && tier?.multi === "views";
+  if (best) state.pics.forEach((p, i) => (p.view ||= i === 0 ? "front" : i === 1 ? "back" : "skip"));
+  const colour = !!tier && $("#colour").checked;
+  if (tier) {
+    const extra = cost(tier, photos, false, true) - cost(tier, photos, false, false);
+    $("#colourCost").textContent = extra > 0.001 ? `(+$${extra.toFixed(2)})` : "(no extra cost)";
+  }
   const sculpt = state.kind === "sculpt";
   $("#createBtn").hidden = sculpt && !connected;
-  $("#createBtn").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked).toFixed(2)}` : "Generate";
-  // Best uses every photo as a view of the object: label which is which.
-  const views = sculpt && tier?.multi === "views" ? ["front", "back", "left", "right"] : [];
-  [...$("#picList").children].forEach((p, i) => (p.dataset.view = views[i] || ""));
+  $("#createBtn").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked, colour).toFixed(2)}` : "Generate";
+  // Best builds from views of the object: each photo says which side it shows.
+  [...$("#picList").children].forEach((span, i) => {
+    span.querySelector("select")?.remove();
+    if (!best) return;
+    const pic = state.pics[i];
+    const pick = el("select", { title: "Which side of the object this photo shows", onchange: () => { pic.view = pick.value; updateEngine(); } },
+      ...VIEW_CHOICES.map(([v, label]) => el("option", { value: v, textContent: label })));
+    pick.value = pic.view;
+    span.append(pick);
+  });
 }
+const VIEW_CHOICES = [["front", "Front"], ["back", "Back"], ["left", "Left side"], ["right", "Right side"], ["skip", "Skip"]];
+/** Photos Best sends as extra views (not the front one, not skipped). */
+const extraViews = () => state.pics.filter((p) => ["back", "left", "right"].includes(p.view)).length;
 /** Same rule as engineCost in server/sculpt.js. */
-function cost(tier, photos, perPhoto) {
+function cost(tier, photos, perPhoto, colour) {
   const runs = perPhoto && tier.multi !== "views" && photos > 1 ? photos : 1;
-  return runs * (tier.price + (tier.multi === "views" && photos > 1 ? tier.extraViews : 0));
+  const views = tier.multi === "views" && extraViews() > 0 ? (colour ? tier.colourExtraViews : tier.extraViews) : 0;
+  return runs * ((colour ? tier.colourPrice : tier.price) + views);
 }
 
 async function loadSettings() {
@@ -235,14 +254,16 @@ $("#createForm").onsubmit = guard(async (event) => {
   }
   if (kind === "sculpt") {
     const engine = $("#engine").value;
-    const sculpt = { engine, perPhoto: $("#perPhoto").checked, params: { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value } };
+    const colour = engine !== "import" && $("#colour").checked;
+    const sculpt = { engine, colour, perPhoto: $("#perPhoto").checked, params: { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value,
+      colors: engine === "import" || colour ? 4 : 1, symmetry: $("#symmetry").checked ? "a" : "off" } };
     if (engine === "import") {
       const f = $("#modelFile").files[0];
       if (!f) throw new Error("Choose the model file");
       sculpt.file = { name: f.name, data: base64(new Uint8Array(await f.arrayBuffer())) };
       job.name ||= f.name.replace(/\.\w+$/, "");
     } else if (!state.pics.length) throw new Error("Add at least one photo");
-    Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map((p) => asImage(p.file, 1024))) });
+    Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map(async (p) => ({ ...(await asImage(p.file, 1024)), ...(p.view && { view: p.view }) }))) });
     job.name ||= state.pics[0]?.file.name.replace(/\.\w+$/, "") || "Figure";
   }
   const done = await run(job);
@@ -302,7 +323,7 @@ $("#newBtn").onclick = guard(async () => {
   setKind(state.kind);
 });
 $("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
-$("#engine").onchange = $("#perPhoto").onchange = updateEngine;
+$("#engine").onchange = $("#perPhoto").onchange = $("#colour").onchange = updateEngine;
 $("#printResult").onchange = guard(() => rate({ printResult: $("#printResult").value }));
 $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
 $("#openBtn").onclick = guard(async () => { await api(`projects/${state.project.id}/v/${state.version.n}/open`, "POST", {}); toast("Opening in Bambu Studio…"); });

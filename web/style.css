@@ -83,4 +83,4 @@ summary { cursor:pointer; font-weight:600; margin:6px 0; }
 .connect { border: 1px solid var(--accent, #4a7cff); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
 .connect p { margin: 0 0 8px; }
 .connect button { margin-top: 6px; }
-.pic[data-view]:not([data-view=""])::after { content: attr(data-view); position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; text-align: center; background: rgba(0,0,0,.55); color: #fff; border-radius: 0 0 6px 6px; }
+.pic select { display:block; width:64px; margin-top:3px; font-size:11px; padding:1px; }

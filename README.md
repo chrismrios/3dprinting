@@ -28,17 +28,24 @@ Sculpted figures use one provider, fal.ai, with one key. Everything happens in t
 and the model comes back into the app to refine by chat, test and print. Pick a tier per model; the Generate button
 shows the cost. Prices are fal.ai's list prices for shape-only models (December 2026).
 
-| Tier | Model | Cost | Photos |
-|---|---|---|---|
-| Quick test | TRELLIS | $0.02 | several are combined |
-| Draft | Tripo H3.5 | $0.30 | first photo, or one try per photo |
-| Detailed | Tripo H3.5, detailed geometry | $0.45 | first photo, or one try per photo |
-| Best | Hunyuan 3D 3.6 | $0.60, $0.80 with extra views | front, then back, left, right |
-| Model file | a GLB, OBJ or STL you already have | free | kept as reference |
+| Tier | Model | Shape only | With colour | Photos |
+|---|---|---|---|---|
+| Quick test | TRELLIS | $0.02 | $0.02 | several are combined |
+| Draft | Tripo H3.5 | $0.30 | $0.40 | first photo, or one try per photo |
+| Detailed | Tripo H3.5, detailed geometry | $0.45 | $0.55 | first photo, or one try per photo |
+| Best | Hunyuan 3D 3.6 | $0.60, $0.80 with extra views | $1.40, $2.00 with extra views | mark each photo front, back, left or right |
+| Model file | a GLB, OBJ or STL you already have | free | its own colours, if any | kept as reference |
+
+- **Colour** buys the textured model; `server/paint.js` discounts baked-in light and shadow, picks up to 4 paints,
+  merges specks and writes them as Bambu colour painting, so the 3MF opens coloured. Colour figures print far
+  slower and purge far more than one colour (a 80 mm corgi: 1.5 h / 38 g in one colour, 11 h / 192 g in two).
+- **Symmetry** finds the figure's mirror plane and mirrors one half onto the other (sides A and B). It cannot fix
+  a feature that is off-centre on purpose, such as a curled tail: that gets doubled or lost.
+- **Views** matter: Best needs to know which side each photo shows; a three-quarter photo is better left out.
 
 The key is kept in `data/settings.json` on this PC (or the FAL_KEY environment variable) and is never sent to the
-browser. Only shape is bought, never textures, so figures come out in one colour; paint colours in Bambu Studio if
-needed. The fal.ai connection has only been tested against a stand-in server.
+browser. Without Colour only the shape is bought and the figure prints in one colour. Sculpted figures open in
+Bambu Studio with tree supports on.
 
 ## The loop
 Generate → look → **talk to Claude about the model** (ask questions or ask for changes) → **Open in Bambu Studio**

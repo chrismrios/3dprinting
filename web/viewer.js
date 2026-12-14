@@ -44,6 +44,15 @@ export function createViewer(host) {
         const geometry = indexed.toNonIndexed(); // flat shading keeps CAD edges crisp
         geometry.computeVertexNormals();
         indexed.dispose();
+        if (p.paint && p.palette) {
+          // Painted figure: each triangle in its filament colour.
+          const shades = Object.fromEntries(Object.entries(p.palette).map(([s, c]) => [s, new THREE.Color(c)]));
+          const rgb = new Float32Array(p.paint.length * 9);
+          p.paint.forEach((s, t) => { const c = shades[s] || shades[1]; for (let k = 0; k < 3; k++) rgb.set([c.r, c.g, c.b], t * 9 + k * 3); });
+          geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+          model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })));
+          continue;
+        }
         model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65 })));
       }
       if (parts.length) {

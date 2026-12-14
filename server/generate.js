@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { askClaude } from "./llm.js";
 import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
-import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost } from "./sculpt.js";
+import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet } from "./sculpt.js";
 import * as store from "./store.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
@@ -170,14 +170,14 @@ async function sculpt(job, emit, signal) {
     const sets = s.perPhoto && e.multi !== "views" && images.length > 1 ? images.map((i) => [i]) : [images];
     for (const [k, set] of sets.entries()) {
       const tag = sets.length > 1 ? ` (photo ${k + 1} of ${sets.length})` : "";
-      emit({ type: "status", text: `Sending to fal.ai: ${e.label}, about $${engineCost(s.engine, set.length).toFixed(2)}${tag}…` });
-      const mesh = await generateShape(s.engine, set, { signal, onStatus: (t) => emit({ type: "status", text: t + tag }) });
-      candidates.push({ mesh, label: `${e.label}${tag}` });
+      emit({ type: "status", text: `Sending to fal.ai: ${e.label}${s.colour ? " with colour" : ""}, about $${engineCost(s.engine, set.length, false, s.colour, e.multi === "views" ? viewSet(set).views.length : 0).toFixed(2)}${tag}…` });
+      const mesh = await generateShape(s.engine, set, { signal, colour: !!s.colour, onStatus: (t) => emit({ type: "status", text: t + tag }) });
+      candidates.push({ mesh, label: `${e.label}${s.colour ? " with colour" : ""}${tag}` });
     }
   }
   let projectId = job.projectId, last;
   for (const c of candidates) {
-    emit({ type: "status", text: "Making it printable…" });
+    emit({ type: "status", text: params.colors > 1 ? "Making it printable and painting its colours…" : "Making it printable…" });
     const built = buildSculpt(c.mesh, params);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
     last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine });

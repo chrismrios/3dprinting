@@ -105,11 +105,29 @@ function shells({ positions: P, triangles: T }) {
   return [...boxes.values()];
 }
 
+/** Height spans [slot, zMin, zMax] of each connected patch of one colour on a painted part. */
+function paintSpans({ positions: P, triangles: T, paint }) {
+  const n = T.length / 3, edge = new Map(), parent = Int32Array.from({ length: n }, (_, i) => i);
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let t = 0; t < n; t++)
+    for (let k = 0; k < 3; k++) {
+      const a = T[t * 3 + k], b = T[t * 3 + ((k + 1) % 3)], key = a < b ? `${a},${b}` : `${b},${a}`, o = edge.get(key);
+      if (o === undefined) edge.set(key, t); else if (paint[o] === paint[t]) parent[find(o)] = find(t);
+    }
+  const spans = new Map();
+  for (let t = 0; t < n; t++) {
+    const r = find(t), s = spans.get(r) || spans.set(r, [paint[t], Infinity, -Infinity]).get(r);
+    for (let k = 0; k < 3; k++) { const z = P[T[t * 3 + k] * 3 + 2]; if (z < s[1]) s[1] = z; if (z > s[2]) s[2] = z; }
+  }
+  return [...spans.values()];
+}
+const slotsOf = (p) => (p.paint ? [...new Set(p.paint)] : [p.slot]);
+
 const LAYER = 0.2, PURGE_G = 0.45; // grams per swap on a P2S with the default flush volumes
 
 /** Estimated filament swaps: each 0.2 mm layer prints its colours in turn, starting with the last one used. */
 export function colourChanges(parts) {
-  const spans = parts.flatMap((p) => shells(p).map((b) => [p.slot, b.min[2], b.max[2]]));
+  const spans = parts.flatMap((p) => (p.paint ? paintSpans(p) : shells(p).map((b) => [p.slot, b.min[2], b.max[2]])));
   const top = Math.max(...spans.map((s) => s[2]));
   let swaps = 0, last = null;
   for (let z = LAYER / 2; z < top; z += LAYER) {
@@ -146,7 +164,7 @@ export function checkPrintability(parts) {
   const floating = all.length - supported.size;
   if (floating) checks.push({ level: "fail", text: `${floating} piece(s) float above the bed with nothing underneath` });
   if (Math.min(size[0], size[1]) < 2 || size[2] < 0.4) checks.push({ level: "warn", text: "Model is very small or thin. Check the units." });
-  const colors = new Set(parts.map((p) => p.slot)).size;
+  const colors = new Set(parts.flatMap(slotsOf)).size;
   checks.push({ level: "ok", text: `Uses ${colors} colour${colors === 1 ? "" : "s"}` });
   if (colors > 1) {
     const swaps = colourChanges(parts);

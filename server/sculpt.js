@@ -2,6 +2,7 @@
 // stood upright, scaled, given a flat base and checked. The services only make the shape.
 import earcut from "earcut";
 import { MeshoptSimplifier } from "meshoptimizer";
+import { decodeImage, sample, pointGrid, reduceColours } from "./paint.js";
 import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
@@ -29,13 +30,27 @@ export function parseGLB(buf) {
     const C = { 5126: [Float32Array, 4], 5125: [Uint32Array, 4], 5123: [Uint16Array, 2], 5121: [Uint8Array, 1] }[acc.componentType];
     if (!C) throw new Error("unsupported GLB data type");
     const stride = view.byteStride || size * C[1], start = (view.byteOffset || 0) + (acc.byteOffset || 0), out = new Array(acc.count * size);
+    const scale = acc.normalized && C[0] !== Float32Array ? 1 / (2 ** (8 * C[1]) - 1) : 1;
     for (let i = 0; i < acc.count; i++)
       for (let k = 0; k < size; k++) {
         const at = bin.byteOffset + start + i * stride + k * C[1];
-        out[i * size + k] = C[0] === Float32Array ? buf.readFloatLE(at - buf.byteOffset) : C[1] === 4 ? buf.readUInt32LE(at - buf.byteOffset) : C[1] === 2 ? buf.readUInt16LE(at - buf.byteOffset) : buf.readUInt8(at - buf.byteOffset);
+        out[i * size + k] = (C[0] === Float32Array ? buf.readFloatLE(at - buf.byteOffset) : C[1] === 4 ? buf.readUInt32LE(at - buf.byteOffset) : C[1] === 2 ? buf.readUInt16LE(at - buf.byteOffset) : buf.readUInt8(at - buf.byteOffset)) * scale;
       }
     return out;
   };
+  // Colour: a base colour texture (PNG/JPEG), vertex colours, or a plain material colour.
+  const images = new Map();
+  const texture = (i) => {
+    if (!images.has(i)) {
+      const tex = json.textures?.[i], img = json.images?.[tex?.source], view = json.bufferViews?.[img?.bufferView];
+      let decoded = null;
+      try { if (view) decoded = decodeImage(bin.subarray(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength), img.mimeType); } catch { decoded = null; }
+      images.set(i, decoded);
+    }
+    return images.get(i);
+  };
+  const cornerColours = [];
+  let coloured = false, unreadable = false;
   const mul = (a, b) => { const r = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) r[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return r; };
   const local = (node) => {
     if (node.matrix) return node.matrix;
@@ -55,9 +70,18 @@ export function parseGLB(buf) {
         if ((prim.mode ?? 4) !== 4 || prim.attributes.POSITION === undefined) continue;
         const pos = read(prim.attributes.POSITION);
         const idx = prim.indices !== undefined ? read(prim.indices) : pos.map((_, k) => k).filter((k) => k < pos.length / 3);
+        const pbr = json.materials?.[prim.material]?.pbrMetallicRoughness || {};
+        const factor = (pbr.baseColorFactor || [1, 1, 1, 1]).slice(0, 3).map((f) => f ** (1 / 2.2)); // linear → sRGB
+        const texInfo = pbr.baseColorTexture, img = texInfo ? texture(texInfo.index) : null;
+        const uv = img && prim.attributes[`TEXCOORD_${texInfo.texCoord || 0}`] !== undefined ? read(prim.attributes[`TEXCOORD_${texInfo.texCoord || 0}`]) : null;
+        const vc = prim.attributes.COLOR_0 !== undefined ? read(prim.attributes.COLOR_0) : null, vcSize = vc ? vc.length / (pos.length / 3) : 0;
+        if (texInfo && !img) unreadable = true;
+        if (uv || vc || factor.some((f) => f < 0.99)) coloured = true;
         for (const v of idx) {
           const [x, y, z] = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
           corners.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+          let c = uv ? sample(img, uv[v * 2], uv[v * 2 + 1]) : vc ? [0, 1, 2].map((k) => 255 * vc[v * vcSize + k] ** (1 / 2.2)) : [255, 255, 255];
+          cornerColours.push(c[0] * factor[0], c[1] * factor[1], c[2] * factor[2]);
         }
       }
     for (const c of node.children || []) visit(c, m);
@@ -66,7 +90,14 @@ export function parseGLB(buf) {
   const roots = scene ? scene.nodes : json.nodes.map((_, i) => i);
   for (const r of roots) visit(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   if (!corners.length) throw new Error("the GLB file has no triangles");
-  return weld(corners);
+  const mesh = weld(corners);
+  if (unreadable) mesh.colourNote = "The model's texture is in a format the app cannot read, so it has no colour";
+  if (!coloured) return mesh;
+  // Each welded vertex takes the average colour of the corners that landed on it.
+  const sum = new Float64Array(mesh.positions.length), count = new Uint32Array(mesh.positions.length / 3);
+  mesh.triangles.forEach((v, i) => { for (let k = 0; k < 3; k++) sum[v * 3 + k] += cornerColours[i * 3 + k]; count[v]++; });
+  mesh.colors = Array.from(sum, (s, i) => Math.round(s / count[Math.floor(i / 3)]));
+  return mesh;
 }
 
 export function parseOBJ(text) {
@@ -98,7 +129,9 @@ export const SCULPT_PARAMS = {
   rotateY: "tilt sideways in degrees",
   rotateZ: "turn around the vertical axis in degrees",
   baseCutMm: "slice this much off the bottom to make a flat base, 0-30 (0.5-3 typical)",
-  color: "colour of the figure as #rrggbb",
+  color: "colour of the figure as #rrggbb when it is printed in one colour",
+  colors: "how many AMS colours to paint from the model's own colours, 1-4 (only for models generated with colour; 1 = plain)",
+  symmetry: '"off", "a" or "b": mirror one half of the figure onto the other so it is perfectly symmetrical; "a" and "b" keep opposite halves, so try the other one if the kept half is the worse side',
 };
 export function sculptParams(p = {}) {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : d);
@@ -107,6 +140,8 @@ export function sculptParams(p = {}) {
     rotateX: num(p.rotateX, -180, 180, 0), rotateY: num(p.rotateY, -180, 180, 0), rotateZ: num(p.rotateZ, -180, 180, 0),
     baseCutMm: num(p.baseCutMm, 0, 30, 1),
     color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : "#d8d8d8",
+    colors: Math.round(num(p.colors, 1, 4, 1)),
+    symmetry: ["a", "b"].includes(p.symmetry) ? p.symmetry : "off",
   };
 }
 
@@ -219,18 +254,99 @@ function rotate(P, axis, deg) {
   }
 }
 
-/** source: { positions, triangles, yUp } as it came from the service or file. */
+// ---------- symmetry ----------
+
+/** The upright mirror plane a figure is most nearly symmetric about: { n, c, error } with n·p = c on the plane
+ *  and error the typical mismatch as a fraction of the figure's size. */
+export function findSymmetry(P) {
+  const nv = P.length / 3, { size } = bounds([{ positions: P }]), diag = Math.hypot(...size), cell = diag / 50;
+  const G = [], S = [];
+  for (let i = 0, step = Math.max(1, Math.floor(nv / 60000)); i < nv; i += step) G.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
+  for (let i = 0, step = Math.max(1, Math.floor(nv / 2000)); i < nv; i += step) S.push([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
+  const nearest = pointGrid(G, cell), cx = S.reduce((s, p) => s + p[0], 0) / S.length, cy = S.reduce((s, p) => s + p[1], 0) / S.length;
+  const score = (deg, c) => {
+    const nx = Math.cos(rad(deg)), ny = Math.sin(rad(deg));
+    let sum = 0;
+    for (const p of S) {
+      const d = nx * p[0] + ny * p[1] - c, q = [p[0] - 2 * d * nx, p[1] - 2 * d * ny, p[2]], k = nearest(q[0], q[1], q[2]);
+      sum += k < 0 ? 2 * cell : Math.min(2 * cell, Math.hypot(G[k * 3] - q[0], G[k * 3 + 1] - q[1], G[k * 3 + 2] - q[2]));
+    }
+    return sum / S.length;
+  };
+  let best = { deg: 0, c: cx, s: Infinity };
+  for (let deg = 0; deg < 180; deg += 3) {
+    const c = Math.cos(rad(deg)) * cx + Math.sin(rad(deg)) * cy, s = score(deg, c);
+    if (s < best.s) best = { deg, c, s };
+  }
+  for (const [dDeg, dC] of [[1, diag * 0.01], [0.25, diag * 0.0025]])
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const [a, b] of [[dDeg, 0], [-dDeg, 0], [0, dC], [0, -dC]]) {
+        const s = score(best.deg + a, best.c + b);
+        if (s < best.s - 1e-12) { best = { deg: best.deg + a, c: best.c + b, s }; moved = true; }
+      }
+    }
+  return { n: [Math.cos(rad(best.deg)), Math.sin(rad(best.deg)), 0], c: best.c, error: best.s / diag };
+}
+
+const reflect = (p, n, c) => {
+  const d = n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - c;
+  return Math.abs(d) < 1e-7 ? p : [p[0] - 2 * d * n[0], p[1] - 2 * d * n[1], p[2] - 2 * d * n[2]];
+};
+
+/** Keeps one side of the plane ("a": n·p ≥ c, "b": the other) and adds its mirror image, closing the seam. */
+export function mirrorHalf({ positions: P, triangles: T }, n, c, keep) {
+  const sgn = keep === "b" ? -1 : 1, corners = [];
+  const pt = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+  const side = (p) => sgn * (n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - c);
+  const at = (a, b, da, db) => { const t = da / (da - db); return a.map((v, k) => v + t * (b[k] - v)); };
+  const half = [];
+  for (let t = 0; t < T.length; t += 3) {
+    const v = [pt(T[t]), pt(T[t + 1]), pt(T[t + 2])], d = v.map(side), up = d.map((x) => x >= 0), count = up.filter(Boolean).length;
+    if (count === 3) { half.push(v); continue; }
+    if (count === 0) continue;
+    const k = up.findIndex((u) => (count === 1 ? u : !u));
+    const [a, b, e] = [v[k], v[(k + 1) % 3], v[(k + 2) % 3]], [da, db, de] = [d[k], d[(k + 1) % 3], d[(k + 2) % 3]];
+    const ab = at(a, b, da, db), ae = at(a, e, da, de);
+    if (count === 1) half.push([a, ab, ae]);
+    else half.push([ab, b, e], [ab, e, ae]);
+  }
+  for (const [a, b, e] of half) corners.push(...a, ...b, ...e);
+  for (const [a, b, e] of half) corners.push(...reflect(a, n, c), ...reflect(e, n, c), ...reflect(b, n, c));
+  const mesh = weld(corners), triangles = [];
+  for (let t = 0; t < mesh.triangles.length; t += 3) {
+    const [a, b, e] = mesh.triangles.slice(t, t + 3);
+    if (a !== b && b !== e && a !== e) triangles.push(a, b, e);
+  }
+  return { positions: mesh.positions, triangles };
+}
+
+/** source: { positions, triangles, yUp, colors? } as it came from the service or file. */
 export function buildSculpt(src, input) {
   const params = sculptParams(input), notes = [];
   const { mesh: sealed, filled } = fillHoles(src);
   if (filled) notes.push({ level: "ok", text: `Closed ${filled} small gap${filled > 1 ? "s" : ""} in the generated surface` });
   let mesh = simplify(sealed, 250000);
   if (mesh.triangles.length !== sealed.triangles.length) notes.push({ level: "ok", text: `Simplified from ${sealed.triangles.length / 3} to ${mesh.triangles.length / 3} triangles` });
+  const paint = params.colors > 1 && src.colors;
+  if (params.colors > 1 && !src.colors) notes.push({ level: "warn", text: src.colourNote || "This model was made without colour, so it prints in one colour. To colour it, generate it again with Colour on" });
+  // The model's own colours sit on its original vertices; they are moved exactly as the mesh is.
+  const CP = paint ? Float64Array.from(src.positions) : null;
+  const place = (P) => {
+    if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; }
+    rotate(P, "x", params.rotateX);
+    rotate(P, "y", params.rotateY);
+    rotate(P, "z", params.rotateZ);
+  };
+  place(mesh.positions);
+  if (CP) place(CP);
+  let plane = null;
+  if (params.symmetry !== "off") {
+    plane = findSymmetry(mesh.positions);
+    mesh = mirrorHalf(mesh, plane.n, plane.c, params.symmetry);
+    notes.push({ level: "ok", text: `Made symmetrical: kept side ${params.symmetry.toUpperCase()} and mirrored it (the halves differed by about ${(plane.error * 100).toFixed(1)}% of its size)` });
+  }
   const P = mesh.positions;
-  if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; }
-  rotate(P, "x", params.rotateX);
-  rotate(P, "y", params.rotateY);
-  rotate(P, "z", params.rotateZ);
   const b = bounds([mesh]);
   if (!(b.size[2] > 0)) throw new Error("the model is flat or empty");
   // Height sets the size, but never past the build plate: a flat shape (a badge, a lying animal) would balloon sideways.
@@ -241,6 +357,8 @@ export function buildSculpt(src, input) {
     notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. If it should stand up, ask Claude in the chat to stand it up` });
   }
   for (let v = 0; v < P.length; v++) P[v] *= fit;
+  if (CP) for (let v = 0; v < CP.length; v++) CP[v] *= fit;
+  if (plane) plane.c *= fit;
   if (params.baseCutMm > 0) {
     const z0 = bounds([mesh]).min[2];
     const { mesh: cut, closed } = cutBelow(mesh, z0 + params.baseCutMm);
@@ -249,7 +367,25 @@ export function buildSculpt(src, input) {
       : { level: "warn", text: "The bottom was sliced flat, but the model has gaps so the base is not fully closed; Bambu Studio usually repairs this" });
   }
   const part = { name: "figure", slot: 1, color: params.color, supports: true, ...mesh };
+  const before = bounds([part]).min;
   seat([part]);
+  if (CP) {
+    const after = bounds([part]).min, shift = [0, 1, 2].map((k) => after[k] - before[k]);
+    for (let v = 0; v < CP.length; v++) CP[v] += shift[v % 3];
+    if (plane) plane.c += plane.n[0] * shift[0] + plane.n[1] * shift[1];
+    const { size } = bounds([part]), nearest = pointGrid(CP, Math.hypot(...size) / 150);
+    const keep = params.symmetry === "b" ? -1 : 1, Q = part.positions, T = part.triangles, colours = [];
+    for (let t = 0; t < T.length; t += 3) {
+      let p = [0, 1, 2].map((k) => (Q[T[t] * 3 + k] + Q[T[t + 1] * 3 + k] + Q[T[t + 2] * 3 + k]) / 3);
+      // The mirrored half takes its colours from the half it copies.
+      if (plane && keep * (plane.n[0] * p[0] + plane.n[1] * p[1] - plane.c) < 0) p = reflect(p, plane.n, plane.c);
+      const i = nearest(p[0], p[1], p[2], 3);
+      colours.push(i < 0 ? [216, 216, 216] : [src.colors[i * 3], src.colors[i * 3 + 1], src.colors[i * 3 + 2]]);
+    }
+    const { paint: slots, palette } = reduceColours(part, colours, params.colors);
+    Object.assign(part, { paint: slots, palette, color: palette[1] });
+    notes.push({ level: "ok", text: `Painted in ${Object.keys(palette).length} colours from the model's own colours: ${Object.values(palette).join(", ")}. Load matching spools in the AMS` });
+  }
   // Generated meshes often have small gaps; say so once, in plain words.
   const checks = checkPrintability([part]).filter((c) => !/^Not watertight/.test(c.text));
   if (openEdges(part)) checks.push({ level: "warn", text: "The mesh has small gaps (common for generated models); Bambu Studio offers to repair them when you open the file" });
@@ -282,26 +418,42 @@ async function download(url, signal) {
   return readMesh(Buffer.from(await res.arrayBuffer()), new URL(url).pathname);
 }
 
-/** One provider (fal.ai), four price tiers. Shape only: colours come from the AMS, so no textures are bought.
- *  price is fal.ai's list price per model in USD; extraViews is added when Best gets more than one photo. */
+/** One provider (fal.ai), four price tiers. Prices are fal.ai's list prices per model in USD: shape only, and
+ *  with colour (the textured model, which the app reduces to AMS colours). extraViews is added when Best gets
+ *  more than one photo. */
 export const ENGINES = {
-  test: { label: "Quick test · TRELLIS", price: 0.02, multi: "combine",
+  test: { label: "Quick test · TRELLIS", price: 0.02, colourPrice: 0.02, multi: "combine",
     note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier." },
-  draft: { label: "Draft · Tripo H3.5", price: 0.3, multi: "first",
+  draft: { label: "Draft · Tripo H3.5", price: 0.3, colourPrice: 0.4, multi: "first",
     note: "Clean, solid shape from one photo. Good default for toys and simple figures." },
-  detailed: { label: "Detailed · Tripo H3.5", price: 0.45, multi: "first",
+  detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colourPrice: 0.55, multi: "first",
     note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges." },
-  best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, extraViews: 0.2, multi: "views",
-    note: "Top quality. Extra photos are used as views: photo 1 front, then back, left, right." },
+  best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, colourPrice: 1.4, extraViews: 0.2, colourExtraViews: 0.6, multi: "views",
+    note: "Top quality. Mark which side each photo shows; a straight front and a straight back photo help most." },
 };
 /** What a job will cost: one model, or one per photo when perPhoto is set on a single-photo tier. */
-export function engineCost(engine, photos, perPhoto) {
+export function engineCost(engine, photos, perPhoto, colour, extraViews = photos - 1) {
   const e = ENGINES[engine];
   if (!e) return 0;
   const runs = perPhoto && e.multi !== "views" && photos > 1 ? photos : 1;
-  return runs * (e.price + (e.multi === "views" && photos > 1 ? e.extraViews : 0));
+  const views = e.multi === "views" && extraViews > 0 ? (colour ? e.colourExtraViews : e.extraViews) : 0;
+  return runs * ((colour ? e.colourPrice : e.price) + views);
 }
 const VIEWS = ["back", "left", "right"];
+
+/** Best's photos: the front one, plus the others each tagged with the side it shows (photo.view: "front", "back",
+ *  "left", "right" or "skip"). Untagged photos follow the old order: front, back, left, right. */
+export function viewSet(images) {
+  const tagged = images.map((img, i) => ({ img, view: img.view || (i === 0 ? "front" : VIEWS[i - 1] || "skip") }));
+  const front = tagged.find((t) => t.view === "front") || tagged[0];
+  const views = tagged.filter((t) => t !== front && VIEWS.includes(t.view));
+  const seen = new Set();
+  for (const { view } of views) {
+    if (seen.has(view)) throw new Error(`two photos are marked "${view}"; each side can have one photo`);
+    seen.add(view);
+  }
+  return { front: front.img, views: views.map(({ img, view }) => ({ img, view })) };
+}
 
 /** fal.ai queue API: submit, poll, fetch the result. */
 async function fal(model, input, { signal, onStatus }) {
@@ -326,14 +478,15 @@ async function fal(model, input, { signal, onStatus }) {
 }
 
 /** The fal.ai request for each tier. Exported for the tests. */
-export function falRequest(engine, images) {
+export function falRequest(engine, images, colour = false) {
   const [front, ...rest] = images.map(dataUrl);
   if (engine === "test") return rest.length ? ["fal-ai/trellis/multi", { image_urls: [front, ...rest] }] : ["fal-ai/trellis", { image_url: front }];
   if (engine === "draft" || engine === "detailed")
-    return ["tripo3d/h3.5/image-to-3d", { image_url: front, texture: false, pbr: false, geometry_quality: engine === "detailed" ? "detailed" : "standard" }];
+    return ["tripo3d/h3.5/image-to-3d", { image_url: dataUrl(viewSet(images).front), texture: !!colour, pbr: false, geometry_quality: engine === "detailed" ? "detailed" : "standard" }];
   if (engine === "best") {
-    const input = { image_url: front, generate_type: "Geometry" };
-    if (rest.length) input.view_images = rest.slice(0, VIEWS.length).map((image_url, i) => ({ view: VIEWS[i], image_url }));
+    const set = viewSet(images), image_url = dataUrl(set.front);
+    const input = colour ? { image_url, generate_type: "Normal", texture_format: "png", texture_resolution: "2k", enable_pbr: false } : { image_url, generate_type: "Geometry" };
+    if (set.views.length) input.view_images = set.views.map(({ img, view }) => ({ view, image_url: dataUrl(img) }));
     return ["hunyuan-3d/v3.6/image-to-3d", input];
   }
   throw new Error(`unknown 3D engine ${engine}`);
@@ -342,7 +495,7 @@ export function falRequest(engine, images) {
 /** Makes a mesh from one or more photos of the same object. */
 export async function generateShape(engine, images, opts) {
   if (!images.length) throw new Error("add at least one photo");
-  const url = await fal(...falRequest(engine, images), opts);
+  const url = await fal(...falRequest(engine, images, opts.colour), opts);
   opts.onStatus?.("Downloading the model…");
   return download(url, opts.signal);
 }
