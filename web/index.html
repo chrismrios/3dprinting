@@ -56,10 +56,13 @@
       <div data-for="sculpt">
         <label>3D engine<select id="engine"></select></label>
         <p class="muted" id="engineNote"></p>
+        <div id="connectBox" class="connect">
+          <p><b>Connect the 3D service</b> — paste the key once; after that the photos go to it from here and the model comes back into this app to refine, test and print.</p>
+          <label><span id="connectLabel"></span><input id="connectKey" type="password" autocomplete="off" placeholder="paste key"></label>
+          <button type="button" id="connectBtn">Connect</button>
+        </div>
         <div id="importBox">
           <label>Model file (GLB, OBJ or STL)<input id="modelFile" type="file" accept=".glb,.obj,.stl"></label>
-          <p class="muted">Free: make it on the <a href="https://huggingface.co/spaces?search=TRELLIS" target="_blank" rel="noopener">TRELLIS</a>
-            or <a href="https://huggingface.co/spaces?search=Hunyuan3D" target="_blank" rel="noopener">Hunyuan3D</a> demo page, download the GLB, then choose it here.</p>
         </div>
         <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
         <div class="row"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250"></label>

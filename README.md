@@ -24,11 +24,10 @@ After a major Bambu Studio update, run `node scripts/make-templates.mjs`.
 | Picture → raised art | coins, magnets, badges, keychains, coasters | the picture is traced into smooth colour areas: follow the artwork or put it on a circle/rectangle, flat or raised top, magnet pocket, hang hole. An optional description lets Claude pick the options | free (Claude only for the description) |
 | Sculpted figure | animals, characters, figurines | an image-to-3D AI makes the shape from 1–4 photos; the app stands it up, scales it and cuts a flat base | see below |
 
-Sculpted figure engines:
-- **Import a model file (free):** make the model on a free TRELLIS or Hunyuan3D demo page on Hugging Face,
-  download the GLB and choose it. OBJ and STL work too.
-- **TRELLIS or Hunyuan3D via fal.ai:** listed at about $0.02 and $0.16 per model. Add a fal.ai key in Settings.
-- **Meshy:** about 20 credits per model. Add a Meshy key in Settings.
+Sculpted figure engines. Everything happens in the app: the photos go to the service's API, and the model comes back into the app to refine by chat, test and print.
+- **TRELLIS or Hunyuan3D via fal.ai:** listed at about $0.02 and $0.16 per model. Paste a fal.ai key when the app asks (or in Settings).
+- **Meshy:** about 20 credits per model. Paste a Meshy key the same way.
+- **A model file you already have:** GLB, OBJ or STL.
 
 Keys are kept in `data/settings.json` on this PC (or the FAL_KEY / MESHY_API_KEY environment variables) and are
 never sent to the browser. The services return shape only, so figures come out in one colour; paint colours

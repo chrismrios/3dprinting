@@ -71,23 +71,41 @@ function updateEngine() {
     trellis: "Sends the photos to fal.ai (about $0.02 per model). Several photos are combined into one model.",
     hunyuan: "Sends the first photo to fal.ai (about $0.16 per model). Good detail from a single clear photo.",
     meshy: "Sends the photos to Meshy (20 credits per model, or more).",
-    import: "Free. Bring a model made elsewhere; the photos are kept as reference for Claude.",
+    import: "Free. Use a GLB, OBJ or STL you already have; the photos are kept as reference for Claude.",
   };
+  const service = SERVICE[engine], connected = !service || state.settings?.[service.key];
   $("#engineNote").textContent = notes[engine] || "";
+  $("#connectBox").hidden = connected;
+  if (service) $("#connectLabel").innerHTML = `${service.name} key <span class="muted">(<a href="${service.url}" target="_blank" rel="noopener">get one here</a>)</span>`;
   $("#importBox").hidden = engine !== "import";
-  $("#perPhotoBox").hidden = engine === "import" || engine === "hunyuan";
+  $("#perPhotoBox").hidden = engine === "import" || engine === "hunyuan" || !connected;
+  $("#createBtn").hidden = state.kind === "sculpt" && !connected;
 }
+const SERVICE = {
+  trellis: { key: "fal", field: "falKey", name: "fal.ai", url: "https://fal.ai/dashboard/keys" },
+  hunyuan: { key: "fal", field: "falKey", name: "fal.ai", url: "https://fal.ai/dashboard/keys" },
+  meshy: { key: "meshy", field: "meshyKey", name: "Meshy", url: "https://www.meshy.ai/settings/api" },
+};
 
 async function loadSettings() {
   state.settings = await api("settings");
   const s = state.settings, opts = [
-    ["trellis", "TRELLIS · fal.ai", s.fal], ["hunyuan", "Hunyuan3D 2 · fal.ai", s.fal], ["meshy", "Meshy", s.meshy], ["import", "Import a model file (free)", true],
+    ["trellis", "TRELLIS · fal.ai", s.fal], ["hunyuan", "Hunyuan3D 2 · fal.ai", s.fal], ["meshy", "Meshy", s.meshy], ["import", "Use a model file I already have", true],
   ];
-  const keep = $("#engine").value;
-  $("#engine").replaceChildren(...opts.map(([v, label, ok]) => el("option", { value: v, textContent: ok ? label : `${label} (add key in Settings)`, disabled: !ok })));
-  $("#engine").value = opts.find(([v, , ok]) => v === keep && ok) ? keep : opts.find(([, , ok]) => ok)[0];
+  const keep = $("#engine").value || "trellis";
+  $("#engine").replaceChildren(...opts.map(([v, label, ok]) => el("option", { value: v, textContent: ok || v === "import" ? label : `${label} (not connected)` })));
+  $("#engine").value = keep;
   updateEngine();
 }
+$("#connectBtn").onclick = guard(async () => {
+  const service = SERVICE[$("#engine").value], key = $("#connectKey").value.trim();
+  if (!key) throw new Error(`Paste your ${service.name} key`);
+  await api("settings", "PUT", { [service.field]: key });
+  $("#connectKey").value = "";
+  await loadSettings();
+  toast(`${service.name} connected`);
+});
+$("#connectKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#connectBtn").click(); } };
 
 async function loadLibrary() {
   const list = await api("projects");
