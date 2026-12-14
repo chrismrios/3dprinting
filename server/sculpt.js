@@ -215,8 +215,14 @@ export function buildSculpt(src, input) {
   rotate(P, "z", params.rotateZ);
   const b = bounds([mesh]);
   if (!(b.size[2] > 0)) throw new Error("the model is flat or empty");
-  const scale = params.heightMm / b.size[2];
-  for (let v = 0; v < P.length; v++) P[v] *= scale;
+  // Height sets the size, but never past the build plate: a flat shape (a badge, a lying animal) would balloon sideways.
+  const fit = Math.min(params.heightMm / b.size[2], 250 / Math.max(b.size[0], b.size[1]));
+  if (fit < params.heightMm / b.size[2] - 1e-9) {
+    const h = Math.round(b.size[2] * fit * 10) / 10;
+    params.heightMm = h;
+    notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. If it should stand up, ask Claude in the chat to stand it up` });
+  }
+  for (let v = 0; v < P.length; v++) P[v] *= fit;
   if (params.baseCutMm > 0) {
     const z0 = bounds([mesh]).min[2];
     const { mesh: cut, closed } = cutBelow(mesh, z0 + params.baseCutMm);
