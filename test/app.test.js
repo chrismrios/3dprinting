@@ -235,6 +235,22 @@ test("sculpt: each fal.ai tier asks for shape only, and costs add up", async () 
   near(engineCost("best", 4, true), 0.8); // views, never one per photo
 });
 
+test("sculpt: gaps are closed and simplifying keeps the surface watertight", async () => {
+  const { fillHoles, simplify } = await import("../server/sculpt.js");
+  const { openEdges } = await import("../server/mesh.js");
+  const { parts: [sphere] } = await runScript("s = sphere(20)");
+  assert.equal(openEdges(sphere), 0);
+  const many = sphere.triangles.length / 3;
+  const small = simplify(sphere, Math.floor(many / 2));
+  assert.ok(small.triangles.length / 3 <= many / 2, `${small.triangles.length / 3} of ${many}`);
+  assert.equal(openEdges(small), 0);
+  const holed = { positions: sphere.positions, triangles: sphere.triangles.slice(3) }; // one triangle missing
+  assert.ok(openEdges(holed) > 0);
+  const { mesh, filled } = fillHoles(holed);
+  assert.equal(filled, 1);
+  assert.equal(openEdges(mesh), 0);
+});
+
 test("sculpt: OBJ and STL files import", async () => {
   const { readMesh, buildSculpt } = await import("../server/sculpt.js");
   const obj = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";

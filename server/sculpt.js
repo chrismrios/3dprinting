@@ -1,9 +1,12 @@
 // Sculpted figures: a mesh from an image-to-3D service (or a file the user brings) made printable:
 // stood upright, scaled, given a flat base and checked. The services only make the shape.
 import earcut from "earcut";
+import { MeshoptSimplifier } from "meshoptimizer";
 import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
+
+await MeshoptSimplifier.ready;
 
 // ---------- reading meshes ----------
 
@@ -107,31 +110,44 @@ export function sculptParams(p = {}) {
   };
 }
 
-/** Clusters vertices on a grid until the mesh is small enough to handle comfortably. */
-function simplify(mesh, maxTriangles) {
-  if (mesh.triangles.length / 3 <= maxTriangles) return mesh;
-  const { min, size } = bounds([mesh]);
-  for (let cells = 700; cells > 50; cells = Math.floor(cells * 0.8)) {
-    const step = Math.max(...size) / cells, map = new Map(), sums = [], remap = [];
-    for (let i = 0; i < mesh.positions.length / 3; i++) {
-      const key = [0, 1, 2].map((k) => Math.floor((mesh.positions[i * 3 + k] - min[k]) / step)).join(",");
-      if (!map.has(key)) { map.set(key, sums.length); sums.push([0, 0, 0, 0]); }
-      const c = map.get(key), s = sums[c];
-      s[0] += mesh.positions[i * 3]; s[1] += mesh.positions[i * 3 + 1]; s[2] += mesh.positions[i * 3 + 2]; s[3]++;
-      remap.push(c);
+/** Closes the small gaps generated meshes come with: each open loop gets a fan of triangles around its centre.
+ *  Returns { mesh, filled }. */
+export function fillHoles(mesh) {
+  const T = mesh.triangles, P = [...mesh.positions], next = new Map(), have = new Set();
+  for (let t = 0; t < T.length; t += 3) for (let k = 0; k < 3; k++) have.add(`${T[t + k]},${T[t + (k + 1) % 3]}`);
+  // An edge a→b with no b→a is on the rim of a hole; walking b→a around the rim traces the hole.
+  for (let t = 0; t < T.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const a = T[t + k], b = T[t + (k + 1) % 3];
+      if (!have.has(`${b},${a}`)) next.set(b, a);
     }
-    const triangles = [], seen = new Set();
-    for (let t = 0; t < mesh.triangles.length; t += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => remap[mesh.triangles[t + k]]);
-      if (a === b || b === c || a === c) continue;
-      const key = [a, b, c].sort((x, y) => x - y).join(",");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      triangles.push(a, b, c);
-    }
-    if (triangles.length / 3 <= maxTriangles) return { positions: sums.flatMap((s) => [s[0] / s[3], s[1] / s[3], s[2] / s[3]]), triangles };
+  const triangles = [...T], used = new Set();
+  let filled = 0;
+  for (const start of next.keys()) {
+    if (used.has(start)) continue;
+    const loop = [];
+    let v = start;
+    while (v !== undefined && !used.has(v)) { used.add(v); loop.push(v); v = next.get(v); }
+    if (v !== start || loop.length < 3 || loop.length > 2000) continue;
+    const c = P.length / 3, mid = [0, 1, 2].map((k) => loop.reduce((s, i) => s + P[i * 3 + k], 0) / loop.length);
+    P.push(...mid);
+    for (let i = 0; i < loop.length; i++) triangles.push(loop[i], loop[(i + 1) % loop.length], c);
+    filled++;
   }
-  return mesh;
+  return { mesh: { positions: P, triangles }, filled };
+}
+
+/** Edge-collapse simplification (meshoptimizer): keeps the surface closed, unlike merging vertices on a grid. */
+export function simplify(mesh, maxTriangles) {
+  if (mesh.triangles.length / 3 <= maxTriangles) return mesh;
+  const positions = Float32Array.from(mesh.positions);
+  // Up to 2% of the model's size may move, which at 120 mm is well under a layer line in practice.
+  const [indices] = MeshoptSimplifier.simplify(Uint32Array.from(mesh.triangles), positions, 3, maxTriangles * 3, 0.02, ["LockBorder"]);
+  const [remap, count] = MeshoptSimplifier.compactMesh(indices);
+  const out = new Array(count * 3);
+  for (let v = 0; v < remap.length; v++)
+    if (remap[v] !== 0xffffffff) for (let k = 0; k < 3; k++) out[remap[v] * 3 + k] = positions[v * 3 + k];
+  return { positions: out, triangles: Array.from(indices) };
 }
 
 /** Keeps everything above z = cut and closes the opening with a flat face. Returns { mesh, closed }. */
@@ -206,8 +222,10 @@ function rotate(P, axis, deg) {
 /** source: { positions, triangles, yUp } as it came from the service or file. */
 export function buildSculpt(src, input) {
   const params = sculptParams(input), notes = [];
-  let mesh = simplify({ positions: [...src.positions], triangles: [...src.triangles] }, 250000);
-  if (mesh.triangles.length !== src.triangles.length) notes.push({ level: "ok", text: `Simplified to ${mesh.triangles.length / 3} triangles` });
+  const { mesh: sealed, filled } = fillHoles(src);
+  if (filled) notes.push({ level: "ok", text: `Closed ${filled} small gap${filled > 1 ? "s" : ""} in the generated surface` });
+  let mesh = simplify(sealed, 250000);
+  if (mesh.triangles.length !== sealed.triangles.length) notes.push({ level: "ok", text: `Simplified from ${sealed.triangles.length / 3} to ${mesh.triangles.length / 3} triangles` });
   const P = mesh.positions;
   if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; }
   rotate(P, "x", params.rotateX);
