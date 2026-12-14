@@ -217,6 +217,8 @@ async function chat(job, emit, signal) {
     if (r.changes && Object.keys(r.changes).length) {
       const src = store.source(projectId, n);
       if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
+      // Figures made before photo color matching: match them to their photos now.
+      if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
       emit({ type: "status", text: "Rebuilding…" });
       const built = art ? buildRelief(src.image, { ...meta.params, ...r.changes }) : buildSculpt(src, { ...meta.params, ...r.changes });
       result = { ...built, summary: meta.summary };
