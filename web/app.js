@@ -256,7 +256,7 @@ $("#createForm").onsubmit = guard(async (event) => {
     const engine = $("#engine").value;
     const colour = engine !== "import" && $("#colour").checked;
     const sculpt = { engine, colour, perPhoto: $("#perPhoto").checked, params: { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value,
-      colors: engine === "import" || colour ? 4 : 1, symmetry: $("#symmetry").checked ? "a" : "off" } };
+      colors: engine === "import" || colour ? 4 : 1 } };
     if (engine === "import") {
       const f = $("#modelFile").files[0];
       if (!f) throw new Error("Choose the model file");

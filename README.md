@@ -39,8 +39,8 @@ shows the cost. Prices are fal.ai's list prices for shape-only models (December 
 - **Colour** buys the textured model; `server/paint.js` discounts baked-in light and shadow, picks up to 4 paints,
   merges specks and writes them as Bambu colour painting, so the 3MF opens coloured. Colour figures print far
   slower and purge far more than one colour (a 80 mm corgi: 1.5 h / 38 g in one colour, 11 h / 192 g in two).
-- **Symmetry** finds the figure's mirror plane and mirrors one half onto the other (sides A and B). It cannot fix
-  a feature that is off-centre on purpose, such as a curled tail: that gets doubled or lost.
+- **Symmetry** is a chat-only fix ("make it symmetrical"): it mirrors one half onto the other (sides A and B), so it
+  also straightens anything off-centre on purpose, like a tilted head or curled tail. Off unless asked for.
 - **Views** matter: Best needs to know which side each photo shows; a three-quarter photo is better left out.
 
 The key is kept in `data/settings.json` on this PC (or the FAL_KEY environment variable) and is never sent to the
