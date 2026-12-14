@@ -1,6 +1,6 @@
 // The pipelines. emit() pushes progress to the browser.
 //   design: Claude writes a Sculta script, builds it and reviews the render.
-//   relief: a picture becomes raised or flat multi-colour artwork (coins, magnets, badges).
+//   relief: a picture becomes raised or flat multi-color artwork (coins, magnets, badges).
 //   sculpt: an image-to-3D service (or a file) makes the shape; we make it printable.
 //   chat:   talk about a model; changes refine the current version in place.
 import { readFileSync } from "node:fs";
@@ -56,7 +56,7 @@ async function cadLoop({ base, images, model, reviews, answerOk, emit, signal })
       + `Engine report:\n${best.report}\nPrint checks:\n${checkList(best.checks)}\n\n`
       + "Review it as a demanding designer and as a printer: does it match the request (and the reference images, if any)? "
       + "Is it appealing, well proportioned and detailed enough? Any missing, buried, floating, mirrored or clipped features? "
-      + "Will it print well: flat base, no steep unsupported overhangs, nothing thinner than 1.2 mm, few colour-change layers? "
+      + "Will it print well: flat base, no steep unsupported overhangs, nothing thinner than 1.2 mm, few color-change layers? "
       + "If it is genuinely good and no check says fail, reply with the single word APPROVED. "
       + "Otherwise list the problems in one short paragraph and return the corrected full script.";
   };
@@ -114,7 +114,7 @@ async function cadLoop({ base, images, model, reviews, answerOk, emit, signal })
 
 /** Claude turns words into setting changes. Returns { text, changes|null }. */
 async function askSettings({ what, schema, current, request, images, model, chatLog, emit, signal }) {
-  const system = `You help adjust a 3D print of ${what} for a Bambu Lab P2S (256 mm bed, 0.4 mm nozzle, up to 4 filament colours). `
+  const system = `You help adjust a 3D print of ${what} for a Bambu Lab P2S (256 mm bed, 0.4 mm nozzle, up to 4 filament colors). `
     + "You cannot change the shape itself, only these settings:\n"
     + Object.entries(schema).map(([k, v]) => `- ${k}: ${v}`).join("\n")
     + "\n\nReply in one to three short sentences for the user. If settings should change, end with a ```json block holding only the settings to change. "
@@ -147,7 +147,7 @@ async function relief(job, emit, signal) {
   let params = reliefParams(job.relief), summary = "";
   if (job.prompt?.trim()) {
     emit({ type: "status", text: "Claude is choosing the settings…" });
-    const r = await askSettings({ what: "a picture turned into raised or flat colour artwork (coin, magnet, badge, keychain, sign)", schema: RELIEF_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
+    const r = await askSettings({ what: "a picture turned into raised or flat color artwork (coin, magnet, badge, keychain, sign)", schema: RELIEF_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
     if (r.changes) params = reliefParams({ ...params, ...r.changes });
     summary = r.text;
   }
@@ -170,14 +170,14 @@ async function sculpt(job, emit, signal) {
     const sets = s.perPhoto && e.multi !== "views" && images.length > 1 ? images.map((i) => [i]) : [images];
     for (const [k, set] of sets.entries()) {
       const tag = sets.length > 1 ? ` (photo ${k + 1} of ${sets.length})` : "";
-      emit({ type: "status", text: `Sending to fal.ai: ${e.label}${s.colour ? " with colour" : ""}, about $${engineCost(s.engine, set.length, false, s.colour, e.multi === "views" ? viewSet(set).views.length : 0).toFixed(2)}${tag}…` });
-      const mesh = await generateShape(s.engine, set, { signal, colour: !!s.colour, onStatus: (t) => emit({ type: "status", text: t + tag }) });
-      candidates.push({ mesh, label: `${e.label}${s.colour ? " with colour" : ""}${tag}` });
+      emit({ type: "status", text: `Sending to fal.ai: ${e.label}${s.color ? " with color" : ""}, about $${engineCost(s.engine, set.length, false, s.color, e.multi === "views" ? viewSet(set).views.length : 0).toFixed(2)}${tag}…` });
+      const mesh = await generateShape(s.engine, set, { signal, color: !!s.color, onStatus: (t) => emit({ type: "status", text: t + tag }) });
+      candidates.push({ mesh, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
     }
   }
   let projectId = job.projectId, last;
   for (const c of candidates) {
-    emit({ type: "status", text: params.colors > 1 ? "Making it printable and painting its colours…" : "Making it printable…" });
+    emit({ type: "status", text: params.colors > 1 ? "Making it printable and painting its colors…" : "Making it printable…" });
     const built = buildSculpt(c.mesh, params);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
     last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine });
@@ -199,7 +199,7 @@ async function chat(job, emit, signal) {
   if (meta.mode === "relief" || meta.mode === "sculpt") {
     const art = meta.mode === "relief";
     const r = await askSettings({
-      what: art ? "a picture turned into raised or flat colour artwork" : "a sculpted figure made by an image-to-3D AI",
+      what: art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
       schema: art ? RELIEF_PARAMS : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
       images: [...images, ...attached], model: job.model, emit, signal,
     });

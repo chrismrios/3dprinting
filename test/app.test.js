@@ -19,7 +19,7 @@ const fails = (r) => r.checks.filter((c) => c.level === "fail");
 const SIGN = `plate = box(90, 30, 3, z0=0) | color(0,0,0)
 label = font_text("BOB 8e&", size=10, depth=1.2) | move(0, 0, 3) | color(1,1,1)`;
 
-test("script builds a two-colour sign with real lettering", async () => {
+test("script builds a two-color sign with real lettering", async () => {
   const r = await runScript(SIGN);
   assert.deepEqual(r.parts.map((p) => p.slot), [1, 2]);
   assert.deepEqual(fails(r), []);
@@ -45,7 +45,7 @@ test("bad scripts give usable errors; runaway scripts are stopped", async () => 
   await assert.rejects(runScript("a = box(1,1,1)", { timeoutMs: 1 }), /longer than/);
 });
 
-test("image becomes a watertight multi-colour plaque", () => {
+test("image becomes a watertight multi-color plaque", () => {
   const w = 40, h = 30, rgba = Buffer.alloc(w * h * 4, 255);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -63,7 +63,7 @@ test("image becomes a watertight multi-colour plaque", () => {
   }
 });
 
-test("round magnet: background cut away, smooth watertight colours, glue pocket in the back", () => {
+test("round magnet: background cut away, smooth watertight colors, glue pocket in the back", () => {
   const N = 300, rgba = Buffer.alloc(N * N * 4, 255);
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
@@ -81,18 +81,18 @@ test("round magnet: background cut away, smooth watertight colours, glue pocket 
   const size = bounds(r.parts).size;
   assert.ok(Math.abs(size[0] - 70) < 0.01 && Math.abs(size[2] - 5) < 0.01, size.join()); // body raised to fit the magnet
   const body = r.parts[0];
-  assert.equal(body.color, r.parts.find((p) => p.color === body.color && p !== body)?.color, "the sides take the outline colour");
+  assert.equal(body.color, r.parts.find((p) => p.color === body.color && p !== body)?.color, "the sides take the outline color");
   const disc = Math.PI * 35 ** 2 * 4, pocket = Math.PI * 6.15 ** 2 * 3;
   assert.ok(Math.abs(volume(body) - (disc - pocket)) / disc < 0.01, `body volume ${volume(body)}`);
   assert.equal(new Set(r.parts.map((p) => p.slot)).size, 3);
   for (const p of r.parts) assert.ok(volume(p) > 0, p.name + " is inside out");
 });
 
-test("a mixed-colour image edge is kept, not cut", () => {
+test("a mixed-color image edge is kept, not cut", () => {
   const w = 20, h = 20, rgba = Buffer.alloc(w * h * 4);
   for (let i = 0; i < w * h; i++) rgba.set([(i * 37) % 256, (i * 91) % 256, (i * 53) % 256, 255], i * 4);
   const r = buildRelief({ width: w, height: h, rgba: rgba.toString("base64") }, { widthMm: 40, removeBackground: true });
-  assert.ok(r.checks.some((c) => /not one plain colour/.test(c.text)));
+  assert.ok(r.checks.some((c) => /not one plain color/.test(c.text)));
   assert.ok(Math.abs(bounds(r.parts).size[1] - 40) < 0.01);
 });
 
@@ -277,7 +277,7 @@ function meshGLB({ positions: P, triangles: T }, uv, png) {
   return Buffer.concat([head, chunk(json, "JSON"), chunk(bin, "BIN\0")]);
 }
 
-test("sculpt colour: a textured model is painted in its own colours and the 3MF carries Bambu paint", async () => {
+test("sculpt color: a textured model is painted in its own colors and the 3MF carries Bambu paint", async () => {
   const { readMesh, buildSculpt } = await import("../server/sculpt.js");
   const { openEdges } = await import("../server/mesh.js");
   const { PNG } = await import("pngjs");
@@ -287,21 +287,21 @@ test("sculpt colour: a textured model is painted in its own colours and the 3MF 
   const uv = [];
   for (let i = 0; i < ball.positions.length; i += 3) uv.push(ball.positions[i] > 0 ? 0.75 : 0.25, 0.5); // +x blue, -x red
   const src = readMesh(meshGLB(ball, uv, PNG.sync.write(img)), "m.glb");
-  assert.ok(src.colors?.length === src.positions.length, "colours read from the texture");
+  assert.ok(src.colors?.length === src.positions.length, "colors read from the texture");
   const plain = buildSculpt(src, { heightMm: 40 });
-  assert.equal(plain.parts[0].paint, undefined); // colour is opt-in
+  assert.equal(plain.parts[0].paint, undefined); // color is opt-in
   const r = buildSculpt(src, { heightMm: 40, colors: 2 });
   const [part] = r.parts;
   assert.equal(Object.keys(part.palette).length, 2);
   const shades = Object.values(part.palette).map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)));
   assert.ok(shades.some(([r, , b]) => r > 150 && b < 90) && shades.some(([r, , b]) => b > 150 && r < 90), JSON.stringify(part.palette));
-  // Each half of the ball takes its own colour.
+  // Each half of the ball takes its own color.
   const P = part.positions, T = part.triangles, side = { 1: [0, 0], 2: [0, 0] };
   for (let t = 0; t < T.length; t += 3) { const x = (P[T[t] * 3] + P[T[t + 1] * 3] + P[T[t + 2] * 3]) / 3; side[part.paint[t / 3]][x > 0 ? 1 : 0]++; }
   const pure = Object.values(side).map(([neg, pos]) => Math.max(neg, pos) / (neg + pos));
   assert.ok(pure.every((f) => f > 0.85), JSON.stringify(side)); // a coarse ball: the border band is a big share
   assert.equal(openEdges(part), 0);
-  assert.ok(r.checks.some((c) => c.text === "Uses 2 colours"), JSON.stringify(r.checks));
+  assert.ok(r.checks.some((c) => c.text === "Uses 2 colors"), JSON.stringify(r.checks));
   const zip = unzipSync(write3MF(r.parts, "ball"));
   const model = strFromU8(zip["3D/3dmodel.model"]), settings = JSON.parse(strFromU8(zip["Metadata/project_settings.config"]));
   assert.ok(model.includes('paint_color="8"'));
@@ -380,7 +380,7 @@ test("versions: refine in place, undo, copy, delete", async () => {
   assert.ok(!store.listProjects().some((x) => x.id === p.id), "last version deleted removes the project");
 });
 
-test("parts keep their own colours; extras beyond four are merged", async () => {
+test("parts keep their own colors; extras beyond four are merged", async () => {
   const script = ["1,0.5,0", "0.5,0,0.8", "0,0.6,0.2", "1,0.9,0", "1,0.55,0.05"]
     .map((c, i) => `p${i} = box(5,5,2, at=(${i * 5},0,1)) | color(${c})`).join("\n");
   const r = await runScript(script);

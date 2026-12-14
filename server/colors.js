@@ -16,7 +16,7 @@ export const MAX_FILAMENTS = 4;
 const SAME = 1500; // shades closer than this are one filament
 
 /**
- * Gives every part a filament number while keeping its own colour. Returns how many colours had to be
+ * Gives every part a filament number while keeping its own color. Returns how many colors had to be
  * merged into a look-alike because there were more than MAX_FILAMENTS.
  */
 export function assignFilaments(parts) {

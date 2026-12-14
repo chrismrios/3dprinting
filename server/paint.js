@@ -1,9 +1,9 @@
-// Colour for sculpted figures: read the colours a service baked into its model (texture or vertex colours),
+// Color for sculpted figures: read the colors a service baked into its model (texture or vertex colors),
 // reduce them to the few the AMS can print, and paint them onto the printable mesh triangle by triangle.
 import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
 
-// ---------- reading colours ----------
+// ---------- reading colors ----------
 
 /** Decodes a PNG or JPEG texture to { width, height, data: RGBA bytes }, or null if the format is unknown. */
 export function decodeImage(bytes, mime = "") {
@@ -13,7 +13,7 @@ export function decodeImage(bytes, mime = "") {
   return null;
 }
 
-/** Colour of a texture at a glTF UV (origin top left, repeating). */
+/** Color of a texture at a glTF UV (origin top left, repeating). */
 export function sample(img, u, v) {
   const x = ((Math.floor((u - Math.floor(u)) * img.width) % img.width) + img.width) % img.width;
   const y = ((Math.floor((v - Math.floor(v)) * img.height) % img.height) + img.height) % img.height;
@@ -49,7 +49,7 @@ export function pointGrid(P, cell) {
   };
 }
 
-// ---------- reducing to a few printable colours ----------
+// ---------- reducing to a few printable colors ----------
 
 const toLinear = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 function lab([r, g, b]) {
@@ -59,7 +59,7 @@ function lab([r, g, b]) {
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 const dist2w = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-/** Where a colour sits once light and shadow are discounted: shading scales lightness and colourfulness together,
+/** Where a color sits once light and shadow are discounted: shading scales lightness and colorfulness together,
  *  so hue is measured relative to lightness, and lightness itself counts for less. */
 const paintOf = ([L, a, b]) => { const k = 50 / Math.max(L, 20); return [0.4 * L, a * k, b * k]; };
 const hex = (rgb) => "#" + rgb.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
@@ -83,15 +83,15 @@ function neighbours(T) {
 }
 
 /**
- * Paints a printable mesh from per-triangle colours.
- * colours: [r,g,b] per triangle. Returns { paint: slot per triangle (1-based, slot 1 the largest area), palette: { slot: "#rrggbb" } }.
+ * Paints a printable mesh from per-triangle colors.
+ * colors: [r,g,b] per triangle. Returns { paint: slot per triangle (1-based, slot 1 the largest area), palette: { slot: "#rrggbb" } }.
  * Regions smaller than minArea mm² are merged into their surroundings so the printer is not asked for specks.
  */
-export function reduceColours(mesh, colours, count, minArea = 3) {
+export function reduceColors(mesh, colors, count, minArea = 3) {
   const { positions: P, triangles: T } = mesh, n = T.length / 3;
   const area = Float64Array.from({ length: n }, (_, t) => triangleArea(P, T, t));
-  const labs = colours.map((c) => paintOf(lab(c)));
-  // Bin first (4-unit Lab cells) so k-means runs on a few thousand weighted colours, not every triangle.
+  const labs = colors.map((c) => paintOf(lab(c)));
+  // Bin first (4-unit Lab cells) so k-means runs on a few thousand weighted colors, not every triangle.
   const bins = new Map();
   labs.forEach((c, t) => {
     const k = c.map((v) => Math.round(v / 4)).join(",");
@@ -101,9 +101,9 @@ export function reduceColours(mesh, colours, count, minArea = 3) {
   });
   const total = area.reduce((s, a) => s + a, 0);
   const pts = [...bins.values()].map((b) => ({ c: b.c.map((v) => v / b.w), w: b.w }));
-  // Colours closer than SAME (after discounting shading, see paintOf) are one paint.
+  // Colors closer than SAME (after discounting shading, see paintOf) are one paint.
   const SAME = 22 ** 2, NEAR = 11;
-  // A colour's support is the area painted close to it, so a feature spread over many shades (a nose in shadow) counts.
+  // A color's support is the area painted close to it, so a feature spread over many shades (a nose in shadow) counts.
   const cellOf = (c) => c.map((v) => Math.floor(v / NEAR));
   const grid = new Map();
   for (const p of pts) { const k = cellOf(p.c).join(","); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
@@ -123,8 +123,8 @@ export function reduceColours(mesh, colours, count, minArea = 3) {
     }
     return centres;
   };
-  // Start from the commonest colour; add the colour least like any chosen yet (weighted, so noise loses), refine,
-  // merge look-alikes, and repeat while there are slots and genuinely different colours left.
+  // Start from the commonest color; add the color least like any chosen yet (weighted, so noise loses), refine,
+  // merge look-alikes, and repeat while there are slots and genuinely different colors left.
   let centres = [(pool.length ? pool : pts).reduce((a, b) => (b.support > a.support ? b : a)).c];
   for (let round = 0; round < 8 && centres.length < count; round++) {
     let best = null, bs = 0;
@@ -138,14 +138,14 @@ export function reduceColours(mesh, colours, count, minArea = 3) {
 
   const first = Int32Array.from(label);
   const adj = neighbours(T);
-  // Smooth ragged borders: a triangle whose neighbours mostly agree on another colour takes it.
+  // Smooth ragged borders: a triangle whose neighbours mostly agree on another color takes it.
   for (let pass = 0; pass < 3; pass++)
     for (let t = 0; t < n; t++) {
       const votes = new Map();
       for (const o of adj[t]) votes.set(label[o], (votes.get(label[o]) || 0) + 1);
       for (const [l, v] of votes) if (l !== label[t] && v >= 2) { label[t] = l; break; }
     }
-  // Merge specks: connected regions under minArea join the neighbouring colour they share most edges with.
+  // Merge specks: connected regions under minArea join the neighbouring color they share most edges with.
   for (let round = 0; round < 6; round++) {
     const region = new Int32Array(n).fill(-1);
     let changed = false;
@@ -169,17 +169,17 @@ export function reduceColours(mesh, colours, count, minArea = 3) {
     }
     if (!changed) break;
   }
-  // Each colour's printed shade averages the triangles that were that colour all along (borders blend); slots go largest first.
+  // Each color's printed shade averages the triangles that were that color all along (borders blend); slots go largest first.
   const acc = centres.map(() => ({ rgb: [0, 0, 0], w: 0, all: 0 }));
   for (let t = 0; t < n; t++) {
     const s = acc[label[t]];
     s.all += area[t];
     if (first[t] !== label[t]) continue;
-    for (let i = 0; i < 3; i++) s.rgb[i] += colours[t][i] * area[t];
+    for (let i = 0; i < 3; i++) s.rgb[i] += colors[t][i] * area[t];
     s.w += area[t];
   }
   const order = acc.map((s, i) => i).filter((i) => acc[i].all > 0).sort((x, y) => acc[y].all - acc[x].all);
-  for (const k of order) if (!acc[k].w) { acc[k].rgb = [0, 0, 0]; for (let t = 0; t < n; t++) if (label[t] === k) { for (let i = 0; i < 3; i++) acc[k].rgb[i] += colours[t][i] * area[t]; acc[k].w += area[t]; } }
+  for (const k of order) if (!acc[k].w) { acc[k].rgb = [0, 0, 0]; for (let t = 0; t < n; t++) if (label[t] === k) { for (let i = 0; i < 3; i++) acc[k].rgb[i] += colors[t][i] * area[t]; acc[k].w += area[t]; } }
   const slot = new Map(order.map((k, i) => [k, i + 1]));
   const palette = Object.fromEntries(order.map((k, i) => [i + 1, hex(acc[k].rgb.map((v) => v / acc[k].w))]));
   return { paint: Array.from(label, (l) => slot.get(l)), palette };

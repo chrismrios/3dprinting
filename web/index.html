@@ -10,7 +10,7 @@
 </head>
 <body>
 <header>
-  <strong>Print Studio</strong><span class="muted">Bambu P2S · 4-colour AMS</span>
+  <strong>Print Studio</strong><span class="muted">Bambu P2S · 4-color AMS</span>
   <a href="/browse.html" class="muted">Browse</a>
   <button id="settingsBtn">Settings</button>
 </header>
@@ -41,14 +41,14 @@
       <details data-for="art" open><summary>Options</summary>
         <div class="row"><label>Width (mm)<input id="widthMm" type="number" value="80" min="15" max="250"></label>
           <label>Shape<select id="backing"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label></div>
-        <div class="row"><label>Top<select id="style"><option value="flat">Flat (colours level)</option><option value="raised">Raised design</option></select></label>
+        <div class="row"><label>Top<select id="style"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
           <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0"></label></div>
         <div class="row"><label>Body (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6"></label>
-          <label>Colour layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2"></label></div>
+          <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2"></label></div>
         <div class="row"><label>Magnet ⌀<input id="magnetDia" type="number" value="0" step="0.5" min="0"></label>
           <label>Magnet depth<input id="magnetDepth" type="number" value="3" step="0.5" min="0"></label>
           <label>Hang hole ⌀<input id="holeDia" type="number" value="0" step="0.5" min="0"></label></div>
-        <label>Colours<select id="colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label>
+        <label>Colors<select id="colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label>
         <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background around the design</label>
         <p class="muted">0 = none. The magnet pocket is in the back, 0.3 mm wider than the magnet, for glue.</p>
       </details>
@@ -64,7 +64,11 @@
         <div id="importBox">
           <label>Model file (GLB, OBJ or STL)<input id="modelFile" type="file" accept=".glb,.obj,.stl"></label>
         </div>
-        <label class="check" id="colourBox"><input id="colour" type="checkbox"> <span>Colour it: paint up to 4 AMS colours from the model's own colours <span class="muted" id="colourCost"></span><br><span class="muted">Colour figures print several times slower and purge far more filament than one colour; 2 colours is the sweet spot. You can change the number later in the chat, free.</span></span></label>
+        <div id="colorBox">
+          <label class="check"><input id="color" type="checkbox"> <span>Color it from the model's own colors <span class="muted" id="colorCost"></span></span></label>
+          <label id="figColorsBox">Number of colors<select id="figColors"><option value="2">2 (fastest, least waste)</option><option value="3">3</option><option value="4">4</option></select></label>
+          <p class="muted">Color figures print several times slower and purge far more filament than one color. You can change the number later in the chat, free: the colors are kept.</p>
+        </div>
         <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
         <div class="row"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250"></label>
           <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0"></label></div>
@@ -109,7 +113,7 @@
     <details><summary>Test &amp; rate</summary>
       <div id="stars"></div>
       <label>Print result<select id="printResult"><option value="untested">Not printed yet</option><option value="good">Printed well</option><option value="failed">Print failed / wrong</option></select></label>
-      <textarea id="notes" rows="2" placeholder="Print notes: fit, strength, colours…"></textarea>
+      <textarea id="notes" rows="2" placeholder="Print notes: fit, strength, colors…"></textarea>
     </details>
     <details id="scriptBox"><summary>Sculta script</summary>
       <textarea id="script" rows="14" spellcheck="false"></textarea>

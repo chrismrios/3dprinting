@@ -1,5 +1,5 @@
 # Print Studio
-Local web app that turns text or images into printable models for a Bambu Lab P2S with a 4-colour AMS.
+Local web app that turns text or images into printable models for a Bambu Lab P2S with a 4-color AMS.
 
 ## Commands
 - `npm start` — http://localhost:3456 (`npm run dev` restarts on change)
@@ -7,7 +7,7 @@ Local web app that turns text or images into printable models for a Bambu Lab P2
 
 ## Layout
 - `server/` — `generate.js` pipeline, `llm.js` headless Claude CLI, `engine.js` runs Sculta in a worker,
-  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised colour art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `paint.js` model colours → AMS colour painting, `threemf.js` Bambu project 3MF
+  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised color art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `paint.js` model colors → AMS color painting, `threemf.js` Bambu project 3MF
 - `templates/` — generated P2S project settings (`scripts/make-templates.mjs`); do not edit by hand
 - `web/` — plain HTML/JS with three.js, no build step
 - `prompts/system.md` — modelling rules Claude follows. Improve this when prints come out wrong.
@@ -19,7 +19,7 @@ Its `text3d` is a dot-matrix font: use `font_text(...)`, which only the app expa
 It is a very new project: review the diff before upgrading the pinned version.
 
 ## Rules
-- Parts keep their designed colours. Never remap them to the user's spools; that happens in Bambu Studio.
+- Parts keep their designed colors. Never remap them to the user's spools; that happens in Bambu Studio.
 - Millimetres, Z up, 256 mm build volume.
 - The server must stay bound to 127.0.0.1; it can launch Claude and Bambu Studio. Phone access goes through
   `tailscale serve` (tailnet only, never funnel); the server accepts only localhost and this machine's ts.net name.

@@ -61,7 +61,7 @@ async function showList() {
     else thumbQueue.push({ img, url: base + "mesh.json" });
     return el("a", { className: "card", href: `#${p.id}` }, img, el("div", {},
       el("b", { textContent: p.name }),
-      el("span", { className: "dots" }, ...p.colours.map((c) => el("span", { style: `background:${c}` }))),
+      el("span", { className: "dots" }, ...p.colors.map((c) => el("span", { style: `background:${c}` }))),
       el("span", { className: "muted", textContent: ` v${p.latest}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })));
   }));
   drawThumbs();

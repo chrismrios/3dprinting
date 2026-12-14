@@ -1,5 +1,5 @@
 // Label grid -> smooth polygons per label. Borders are traced and simplified once and shared by the
-// regions on both sides, so neighbouring colours meet exactly: no gaps, no overlaps.
+// regions on both sides, so neighbouring colors meet exactly: no gaps, no overlaps.
 export const OUT = -1;
 
 function simplify(points, tol) {
@@ -43,7 +43,7 @@ export function traceBorders(labels, w, h, tolerance = 0.6) {
   for (const [c, list] of incident) {
     const x = c % W, y = (c - x) / W;
     const around = [at(x - 1, y - 1), at(x, y - 1), at(x - 1, y), at(x, y)];
-    // Four edges meet here: fine if four colours meet, but a colour touching itself diagonally is ambiguous.
+    // Four edges meet here: fine if four colors meet, but a color touching itself diagonally is ambiguous.
     if (list.length === 4 && (around[0] === around[3] || around[1] === around[2])) throw new Error("diagonal pixels left in the grid");
     if (list.length !== 2) fixed.add(c);
     else if (new Set(around).size >= 3) fixed.add(c);

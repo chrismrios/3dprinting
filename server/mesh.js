@@ -105,7 +105,7 @@ function shells({ positions: P, triangles: T }) {
   return [...boxes.values()];
 }
 
-/** Height spans [slot, zMin, zMax] of each connected patch of one colour on a painted part. */
+/** Height spans [slot, zMin, zMax] of each connected patch of one color on a painted part. */
 function paintSpans({ positions: P, triangles: T, paint }) {
   const n = T.length / 3, edge = new Map(), parent = Int32Array.from({ length: n }, (_, i) => i);
   const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
@@ -125,8 +125,8 @@ const slotsOf = (p) => (p.paint ? [...new Set(p.paint)] : [p.slot]);
 
 const LAYER = 0.2, PURGE_G = 0.45; // grams per swap on a P2S with the default flush volumes
 
-/** Estimated filament swaps: each 0.2 mm layer prints its colours in turn, starting with the last one used. */
-export function colourChanges(parts) {
+/** Estimated filament swaps: each 0.2 mm layer prints its colors in turn, starting with the last one used. */
+export function colorChanges(parts) {
   const spans = parts.flatMap((p) => (p.paint ? paintSpans(p) : shells(p).map((b) => [p.slot, b.min[2], b.max[2]])));
   const top = Math.max(...spans.map((s) => s[2]));
   let swaps = 0, last = null;
@@ -165,13 +165,13 @@ export function checkPrintability(parts) {
   if (floating) checks.push({ level: "fail", text: `${floating} piece(s) float above the bed with nothing underneath` });
   if (Math.min(size[0], size[1]) < 2 || size[2] < 0.4) checks.push({ level: "warn", text: "Model is very small or thin. Check the units." });
   const colors = new Set(parts.flatMap(slotsOf)).size;
-  checks.push({ level: "ok", text: `Uses ${colors} colour${colors === 1 ? "" : "s"}` });
+  checks.push({ level: "ok", text: `Uses ${colors} color${colors === 1 ? "" : "s"}` });
   if (colors > 1) {
-    const swaps = colourChanges(parts);
+    const swaps = colorChanges(parts);
     const purge = swaps * PURGE_G;
     checks.push({
       level: swaps > 150 ? "warn" : "ok",
-      text: `About ${swaps} colour changes, roughly ${Math.round(purge)} g of purged filament${swaps > 150 ? ". Colours share many layers; keeping accent colours to few layers or on top surfaces cuts this" : ""}`,
+      text: `About ${swaps} color changes, roughly ${Math.round(purge)} g of purged filament${swaps > 150 ? ". Colors share many layers; keeping accent colors to few layers or on top surfaces cuts this" : ""}`,
     });
   }
   return checks;

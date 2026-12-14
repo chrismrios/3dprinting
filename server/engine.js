@@ -15,7 +15,7 @@ function inWorker(workerData, timeoutMs) {
 let specCache;
 export const languageSpec = async () => (specCache ??= (await inWorker({ spec: true }, 10000)).spec);
 
-/** Script -> seated, coloured parts plus checks and a rendered preview. */
+/** Script -> seated, colored parts plus checks and a rendered preview. */
 export async function runScript(script, { timeoutMs = 60000, strict = true } = {}) {
   const body = script.replace(/^\s*units\s*\([^)]*\)\s*$/gm, "");
   const result = await inWorker({ script: `units("mm")\n${expandText(body)}`, strict }, timeoutMs);
@@ -26,6 +26,6 @@ export async function runScript(script, { timeoutMs = 60000, strict = true } = {
   const merged = assignFilaments(parts);
   seat(parts);
   const checks = checkPrintability(parts);
-  if (merged) checks.push({ level: "warn", text: "More than 4 colours: the extra ones were merged into the closest match" });
+  if (merged) checks.push({ level: "warn", text: "More than 4 colors: the extra ones were merged into the closest match" });
   return { parts, checks, png: Buffer.from(result.png), closeup: Buffer.from(result.closeup), report: result.text };
 }
