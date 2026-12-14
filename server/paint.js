@@ -59,9 +59,11 @@ function lab([r, g, b]) {
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 const dist2w = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-/** Where a color sits once light and shadow are discounted: shading scales lightness and colorfulness together,
- *  so hue is measured relative to lightness, and lightness itself counts for less. */
-const paintOf = ([L, a, b]) => { const k = 50 / Math.max(L, 20); return [0.4 * L, a * k, b * k]; };
+/** Where a color sits once light and shadow are discounted: lightness counts for little, and colorfulness is
+ *  partly normalised by lightness (shadows in renders go duller, in photos often richer; this sits between). */
+// Greys, blacks and whites differ only in lightness, so it counts for more the less colorful a color is.
+// Near black, hue is noise: very dark pixels all read as black, and black sits well apart from any shadow.
+const paintOf = ([L, a, b]) => { const k = Math.sqrt(50 / Math.max(L, 20)) * Math.min(1, L / 30), wL = 0.25 + 0.5 * Math.max(0, 1 - Math.hypot(a, b) / 30); return [wL * L - 25 * Math.max(0, 1 - L / 35), a * k, b * k]; };
 const hex = (rgb) => "#" + rgb.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
 
 function triangleArea(P, T, t) {
@@ -87,22 +89,32 @@ function neighbours(T) {
  * colors: [r,g,b] per triangle. Returns { paint: slot per triangle (1-based, slot 1 the largest area), palette: { slot: "#rrggbb" } }.
  * Regions smaller than minArea mm² are merged into their surroundings so the printer is not asked for specks.
  */
-export function reduceColors(mesh, colors, count, minArea = 3) {
-  const { positions: P, triangles: T } = mesh, n = T.length / 3;
-  const area = Float64Array.from({ length: n }, (_, t) => triangleArea(P, T, t));
-  const labs = colors.map((c) => paintOf(lab(c)));
-  // Bin first (4-unit Lab cells) so k-means runs on a few thousand weighted colors, not every triangle.
+const nearestCentre = (c, centres) => { let k = 0, d = Infinity; centres.forEach((m, i) => { const e = dist2w(c, m); if (e < d) { d = e; k = i; } }); return [k, d]; };
+/** Weighted samples (c in paintOf space, w) binned into a few thousand points so clustering stays fast. */
+function binned(feats, weights) {
   const bins = new Map();
-  labs.forEach((c, t) => {
+  feats.forEach((c, t) => {
     const k = c.map((v) => Math.round(v / 4)).join(",");
     const b = bins.get(k) || bins.set(k, { c: [0, 0, 0], w: 0 }).get(k);
-    for (let i = 0; i < 3; i++) b.c[i] += c[i] * area[t];
-    b.w += area[t];
+    for (let i = 0; i < 3; i++) b.c[i] += c[i] * weights[t];
+    b.w += weights[t];
   });
-  const total = area.reduce((s, a) => s + a, 0);
-  const pts = [...bins.values()].map((b) => ({ c: b.c.map((v) => v / b.w), w: b.w }));
-  // Colors closer than SAME (after discounting shading, see paintOf) are one paint.
-  const SAME = 22 ** 2, NEAR = 11;
+  return [...bins.values()].map((b) => ({ c: b.c.map((v) => v / b.w), w: b.w }));
+}
+function lloyd(pts, centres, rounds = 20) {
+  for (let it = 0; it < rounds; it++) {
+    const sum = centres.map(() => [0, 0, 0, 0]);
+    for (const p of pts) { const [k] = nearestCentre(p.c, centres); for (let i = 0; i < 3; i++) sum[k][i] += p.c[i] * p.w; sum[k][3] += p.w; }
+    sum.forEach((s, i) => { if (s[3]) centres[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+  }
+  return centres;
+}
+// Colors closer than SAME (after discounting shading, see paintOf) are one paint.
+const SAME = 20 ** 2, NEAR = 10;
+
+/** The distinct paints among binned points, at most `count`: centres in paintOf space. */
+function findPaints(pts, count) {
+  const total = pts.reduce((s, p) => s + p.w, 0);
   // A color's support is the area painted close to it, so a feature spread over many shades (a nose in shadow) counts.
   const cellOf = (c) => c.map((v) => Math.floor(v / NEAR));
   const grid = new Map();
@@ -113,27 +125,95 @@ export function reduceColors(mesh, colors, count, minArea = 3) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++)
       for (const q of grid.get(`${x + i},${y + j},${z + k}`) || []) if (dist2w(p.c, q.c) < NEAR ** 2) p.support += q.w;
   }
-  const pool = pts.filter((p) => p.support > total * 0.005);
-  const nearestCentre = (c, centres) => { let k = 0, d = Infinity; centres.forEach((m, i) => { const e = dist2w(c, m); if (e < d) { d = e; k = i; } }); return [k, d]; };
-  const lloyd = (centres) => {
-    for (let it = 0; it < 20; it++) {
-      const sum = centres.map(() => [0, 0, 0, 0]);
-      for (const p of pts) { const [k] = nearestCentre(p.c, centres); for (let i = 0; i < 3; i++) sum[k][i] += p.c[i] * p.w; sum[k][3] += p.w; }
-      sum.forEach((s, i) => { if (s[3]) centres[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
-    }
-    return centres;
-  };
+  const pool = pts.filter((p) => p.support > total * 0.003);
   // Start from the commonest color; add the color least like any chosen yet (weighted, so noise loses), refine,
   // merge look-alikes, and repeat while there are slots and genuinely different colors left.
   let centres = [(pool.length ? pool : pts).reduce((a, b) => (b.support > a.support ? b : a)).c];
-  for (let round = 0; round < 8 && centres.length < count; round++) {
+  for (let round = 0; round < 10 && centres.length < count; round++) {
     let best = null, bs = 0;
     for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs) { bs = d * Math.sqrt(p.support); best = p; } }
     if (!best) break;
-    centres = lloyd([...centres, best.c]);
+    centres = lloyd(pts, [...centres, best.c]);
     for (let i = 0; i < centres.length; i++)
       for (let j = centres.length - 1; j > i; j--) if (dist2w(centres[i], centres[j]) < SAME) centres.splice(j, 1);
   }
+  return centres;
+}
+
+/**
+ * The paints in the user's photos: the object is separated from its plain background, then its colors are
+ * clustered like the model's. Returns up to `count` paints [{ c (paintOf space), rgb: "#rrggbb", share }], commonest first, then most distinct.
+ * images: [{ mediaType, data (base64) }].
+ */
+export function photoPaints(images, count = 6) {
+  const feats = [], rgbs = [];
+  for (const img of images) {
+    let pic;
+    try { pic = decodeImage(Buffer.from(img.data, "base64"), img.mediaType); } catch { pic = null; }
+    if (!pic) continue;
+    const step = Math.max(1, Math.round(Math.max(pic.width, pic.height) / 240)), w = Math.floor(pic.width / step), h = Math.floor(pic.height / step);
+    const rgb = [], f = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * step * pic.width + x * step) * 4, c = [pic.data[o], pic.data[o + 1], pic.data[o + 2]];
+      rgb.push(c); f.push(paintOf(lab(c)));
+    }
+    // Background: grow inwards from the border through pixels like their neighbour and like the border itself
+    // (soft shadows included, a white object on a white backdrop not swallowed).
+    const border = [];
+    for (let x = 0; x < w; x++) border.push(f[x], f[(h - 1) * w + x]);
+    const ref = [0, 1, 2].map((k) => border.map((c) => c[k]).sort((p, q) => p - q)[border.length >> 1]);
+    const bg = new Uint8Array(w * h), queue = [];
+    for (let x = 0; x < w; x++) queue.push(x, (h - 1) * w + x);
+    for (let y = 0; y < h; y++) queue.push(y * w, y * w + w - 1);
+    for (const i of queue) bg[i] = 1;
+    while (queue.length) {
+      const i = queue.pop(), x = i % w, y = (i - x) / w;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || bg[j]) continue;
+        if (dist2w(f[i], f[j]) < 4 ** 2 && dist2w(f[j], ref) < 8 ** 2) { bg[j] = 1; queue.push(j); }
+      }
+    }
+    for (let i = 0; i < w * h; i++) if (!bg[i]) { feats.push(f[i]); rgbs.push(rgb[i]); }
+  }
+  if (!feats.length) return [];
+  const centres = findPaints(binned(feats, feats.map(() => 1)), count);
+  // Each paint's shade: the better-lit half of the pixels that belong to it (photos have shadows too).
+  const members = centres.map(() => []);
+  feats.forEach((c, i) => members[nearestCentre(c, centres)[0]].push(rgbs[i]));
+  return centres
+    .map((c, k) => {
+      const lit = members[k].sort((a, b) => b[0] + b[1] + b[2] - (a[0] + a[1] + a[2])).slice(0, Math.max(1, Math.ceil(members[k].length / 2)));
+      return { c, rgb: hex([0, 1, 2].map((i) => lit.reduce((s, p) => s + p[i], 0) / lit.length)), share: members[k].length / feats.length };
+    })
+    .filter((p) => p.share > 0.004); // in the order found: commonest first, then the most distinct (a black nose before a second tan)
+}
+
+/**
+ * Paints a printable mesh from per-triangle colors.
+ * colors: [r,g,b] per triangle. photo: paints from the user's photos (photoPaints); when given, the model's colors
+ * are matched to them and printed in the photos' shades.
+ * Returns { paint: slot per triangle (1-based, slot 1 the largest area), palette: { slot: "#rrggbb" } }.
+ * Regions smaller than minArea mm² are merged into their surroundings so the printer is not asked for specks.
+ */
+export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = {}) {
+  const { positions: P, triangles: T } = mesh, n = T.length / 3;
+  const area = Float64Array.from({ length: n }, (_, t) => triangleArea(P, T, t));
+  const labs = colors.map((c) => paintOf(lab(c)));
+  const total = area.reduce((s, a) => s + a, 0);
+  const pts = binned(labs, area);
+  let centres, shades = null;
+  if (photo.length) {
+    // Start from the photos' paints, let each settle on the model's version of it (its texture is shaded
+    // differently), and drop any the model does not actually show.
+    let use = photo.slice(0, count);
+    centres = lloyd(pts, use.map((p) => p.c), 5);
+    const share = centres.map(() => 0);
+    for (const p of pts) share[nearestCentre(p.c, centres)[0]] += p.w;
+    const keep = centres.map((_, i) => i).filter((i) => share[i] > total * 0.002);
+    centres = keep.map((i) => centres[i]);
+    shades = keep.map((i) => use[i].rgb);
+  } else centres = findPaints(pts, count);
   const label = Int32Array.from(labs, (c) => nearestCentre(c, centres)[0]);
 
   const first = Int32Array.from(label);
@@ -181,6 +261,6 @@ export function reduceColors(mesh, colors, count, minArea = 3) {
   const order = acc.map((s, i) => i).filter((i) => acc[i].all > 0).sort((x, y) => acc[y].all - acc[x].all);
   for (const k of order) if (!acc[k].w) { acc[k].rgb = [0, 0, 0]; for (let t = 0; t < n; t++) if (label[t] === k) { for (let i = 0; i < 3; i++) acc[k].rgb[i] += colors[t][i] * area[t]; acc[k].w += area[t]; } }
   const slot = new Map(order.map((k, i) => [k, i + 1]));
-  const palette = Object.fromEntries(order.map((k, i) => [i + 1, hex(acc[k].rgb.map((v) => v / acc[k].w))]));
+  const palette = Object.fromEntries(order.map((k, i) => [i + 1, shades ? shades[k] : hex(acc[k].rgb.map((v) => v / acc[k].w))]));
   return { paint: Array.from(label, (l) => slot.get(l)), palette };
 }

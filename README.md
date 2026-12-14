@@ -31,17 +31,21 @@ shows the cost. Prices are fal.ai's list prices for shape-only models (December 
 | Tier | Model | Shape only | With color | Photos |
 |---|---|---|---|---|
 | Quick test | TRELLIS | $0.02 | $0.02 | several are combined |
-| Draft | Tripo H3.5 | $0.30 | $0.40 | first photo, or one try per photo |
-| Detailed | Tripo H3.5, detailed geometry | $0.45 | $0.55 | first photo, or one try per photo |
+| Draft | Tripo H3.5 | $0.30 | $0.40 | front, then left side, back, right side in that order (no gaps) |
+| Blend | TRELLIS.2 | about $0.30 | same | any photos, blended; color always included |
+| Detailed | Tripo H3.5, detailed geometry | $0.45 | $0.55 | as Draft |
 | Best | Hunyuan 3D 3.6 | $0.60, $0.80 with extra views | $1.40, $2.00 with extra views | mark each photo front, back, left or right |
 | Model file | a GLB, OBJ or STL you already have | free | its own colors, if any | kept as reference |
 
-- **Color** buys the textured model; `server/paint.js` discounts baked-in light and shadow, picks up to 4 paints,
+- **Color** buys the textured model; `server/paint.js` discounts baked-in light and shadow, picks up to 4 paints (you choose 2, up to 3 or up to 4) matched to the colors in your photos,
   merges specks and writes them as Bambu color painting, so the 3MF opens colored. Color figures print far
   slower and purge far more than one color (a 80 mm corgi: 1.5 h / 38 g in one color, 11 h / 192 g in two).
 - **Symmetry** is a chat-only fix ("make it symmetrical"): it mirrors one half onto the other (sides A and B), so it
   also straightens anything off-centre on purpose, like a tilted head or curled tail. Off unless asked for.
-- **Views** matter: Best needs to know which side each photo shows; a three-quarter photo is better left out.
+- **Views** matter: mark which side each photo shows. Best and Blend take any sides; Tripo (Draft, Detailed) needs
+  a Left side photo before it can use a Back one, and says which photos it left out. A three-quarter photo is better left out.
+- **Watertight, always:** every figure is checked as a closed, manifold solid (manifold-3d). One that fails is rebuilt
+  from a voxel fill of its surface (`server/solid.js`), which closes gaps and drops loose specks.
 
 The key is kept in `data/settings.json` on this PC (or the FAL_KEY environment variable) and is never sent to the
 browser. Without Color only the shape is bought and the figure prints in one color. Sculpted figures open in

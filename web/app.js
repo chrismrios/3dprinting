@@ -75,9 +75,18 @@ function updateEngine() {
   $("#perPhotoBox").hidden = !tier || tier.multi === "views" || !connected;
   $("#colorBox").hidden = !tier || !connected;
   $("#figColorsBox").hidden = !$("#color").checked;
-  // Every photo of a figure says which side it shows: Best builds from all of them, the other tiers use the Front one.
+  // Every photo of a figure says which side it shows; each tier uses them its own way (see its note).
   const tagging = state.kind === "sculpt" && !!tier;
   if (tagging) state.pics.forEach((p, i) => (p.view ||= i === 0 ? "front" : i === 1 ? "back" : "skip"));
+  if (tagging && tier.multi === "tripo" && state.pics.length) {
+    // Same rule as tripoViews in server/sculpt.js: front, then left, back, right with none missing.
+    const has = (v) => state.pics.some((p) => p.view === v), used = ["front"];
+    for (const v of ["left", "back", "right"]) { if (!has(v)) break; used.push(v); }
+    const unused = ["back", "left", "right"].filter((v) => has(v) && !used.includes(v));
+    const names = { front: "Front", left: "Left side", back: "Back", right: "Right side" };
+    $("#engineNote").textContent += ` Will use: ${used.map((v) => names[v]).join(", ")}.` +
+      (unused.length ? ` Not your ${unused.map((v) => names[v]).join(" or ")} photo: add a Left side photo, or pick Blend or Best.` : "");
+  }
   const color = !!tier && $("#color").checked;
   if (tier) {
     const extra = cost(tier, photos, false, true) - cost(tier, photos, false, false);

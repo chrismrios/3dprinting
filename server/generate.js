@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { askClaude } from "./llm.js";
 import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
-import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet } from "./sculpt.js";
+import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet, tripoViews, photoPaints } from "./sculpt.js";
 import * as store from "./store.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
@@ -172,13 +172,23 @@ async function sculpt(job, emit, signal) {
       const tag = sets.length > 1 ? ` (photo ${k + 1} of ${sets.length})` : "";
       emit({ type: "status", text: `Sending to fal.ai: ${e.label}${s.color ? " with color" : ""}, about $${engineCost(s.engine, set.length, false, s.color, e.multi === "views" ? viewSet(set).views.length : 0).toFixed(2)}${tag}…` });
       const mesh = await generateShape(s.engine, set, { signal, color: !!s.color, onStatus: (t) => emit({ type: "status", text: t + tag }) });
-      candidates.push({ mesh, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
+      const notes = [];
+      if (e.multi === "tripo") {
+        const { list, unused } = tripoViews(set);
+        if (list.length > 1) notes.push({ level: "ok", text: `Tripo used ${list.length} photos: ${["front", "left side", "back", "right side"].slice(0, list.length).join(", ")}` });
+        if (unused.length) notes.push({ level: "warn", text: `Tripo takes photos in the order front, left side, back, right side with none missing, so it did not use your ${unused.join(" and ")} photo. Add a Left side photo, or use Blend or Best, which take any sides` });
+      }
+      candidates.push({ mesh, notes, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
     }
   }
+  // The photos' own colors, kept with the model so painting (now or after a chat change) matches them.
+  const paints = images.length ? photoPaints(images) : [];
   let projectId = job.projectId, last;
   for (const c of candidates) {
+    if (paints.length) c.mesh.photoPaints = paints;
     emit({ type: "status", text: params.colors > 1 ? "Making it printable and painting its colors…" : "Making it printable…" });
     const built = buildSculpt(c.mesh, params);
+    if (c.notes?.length) built.checks.push(...c.notes);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
     last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine });
     projectId = last.projectId;

@@ -2,7 +2,9 @@
 // stood upright, scaled, given a flat base and checked. The services only make the shape.
 import earcut from "earcut";
 import { MeshoptSimplifier } from "meshoptimizer";
-import { decodeImage, sample, pointGrid, reduceColors } from "./paint.js";
+import { decodeImage, sample, pointGrid, reduceColors, photoPaints } from "./paint.js";
+import { isSolid, ensureSolid } from "./solid.js";
+export { photoPaints };
 import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
@@ -359,12 +361,20 @@ export function buildSculpt(src, input) {
   for (let v = 0; v < P.length; v++) P[v] *= fit;
   if (CP) for (let v = 0; v < CP.length; v++) CP[v] *= fit;
   if (plane) plane.c *= fit;
+  // Watertight, always: a mesh that is not a closed solid gets its surface rebuilt (before the base cut, so the cut stays crisp).
+  const solid = (m) => {
+    const r = ensureSolid(m);
+    if (!r.rebuilt) return m;
+    notes.push({ level: "ok", text: `Rebuilt the surface as a closed solid (it had gaps or overlaps), to about ${r.voxel.toFixed(2)} mm detail` });
+    const small = simplify(r.mesh, 250000);
+    return isSolid(small) ? small : r.mesh;
+  };
+  mesh = solid(mesh);
   if (params.baseCutMm > 0) {
     const z0 = bounds([mesh]).min[2];
-    const { mesh: cut, closed } = cutBelow(mesh, z0 + params.baseCutMm);
-    mesh = cut;
-    notes.push(closed ? { level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` }
-      : { level: "warn", text: "The bottom was sliced flat, but the model has gaps so the base is not fully closed; Bambu Studio usually repairs this" });
+    mesh = cutBelow(mesh, z0 + params.baseCutMm).mesh;
+    notes.push({ level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` });
+    if (!isSolid(mesh)) mesh = solid(mesh);
   }
   const part = { name: "figure", slot: 1, color: params.color, supports: true, ...mesh };
   const before = bounds([part]).min;
@@ -382,13 +392,13 @@ export function buildSculpt(src, input) {
       const i = nearest(p[0], p[1], p[2], 3);
       colors.push(i < 0 ? [216, 216, 216] : [src.colors[i * 3], src.colors[i * 3 + 1], src.colors[i * 3 + 2]]);
     }
-    const { paint: slots, palette } = reduceColors(part, colors, params.colors);
+    const { paint: slots, palette } = reduceColors(part, colors, params.colors, { photo: src.photoPaints || [] });
     Object.assign(part, { paint: slots, palette, color: palette[1] });
-    notes.push({ level: "ok", text: `Painted in ${Object.keys(palette).length} colors from the model's own colors: ${Object.values(palette).join(", ")}. Load matching spools in the AMS` });
+    notes.push({ level: "ok", text: `Painted in ${Object.keys(palette).length} color${Object.keys(palette).length > 1 ? "s" : ""}${src.photoPaints?.length ? ", matched to your photos" : " from the model's own colors"}: ${Object.values(palette).join(", ")}. Load matching spools in the AMS` });
   }
-  // Generated meshes often have small gaps; say so once, in plain words.
-  const checks = checkPrintability([part]).filter((c) => !/^Not watertight/.test(c.text));
-  if (openEdges(part)) checks.push({ level: "warn", text: "The mesh has small gaps (common for generated models); Bambu Studio offers to repair them when you open the file" });
+  const checks = checkPrintability([part]).filter((c) => !/watertight/.test(c.text));
+  checks.push(isSolid(part) ? { level: "ok", text: "Watertight: checked as a closed, manifold solid" }
+    : { level: "warn", text: "The mesh is not a closed solid; Bambu Studio offers to repair it when you open the file" });
   checks.push({ level: "warn", text: "Thin parts such as ears, tails or fingers can be fragile; check them in the sliced preview" });
   return { parts: [part], params, checks: [...checks, ...notes] };
 }
@@ -424,9 +434,11 @@ async function download(url, signal) {
 export const ENGINES = {
   test: { label: "Quick test · TRELLIS", price: 0.02, colorPrice: 0.02, multi: "combine",
     note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier." },
-  draft: { label: "Draft · Tripo H3.5", price: 0.3, colorPrice: 0.4, multi: "first",
-    note: "Clean, solid shape from the photo marked Front. Good default for toys and simple figures." },
-  detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colorPrice: 0.55, multi: "first",
+  draft: { label: "Draft · Tripo H3.5", price: 0.3, colorPrice: 0.4, multi: "tripo",
+    note: "Clean, solid shape. Uses your Front photo, plus Left side, Back and Right side photos in that order (a Back photo needs a Left side one too)." },
+  blend: { label: "Blend · TRELLIS.2", price: 0.3, colorPrice: 0.3, multi: "combine",
+    note: "Blends all your photos into one shape, any angles, no order needed. Color costs nothing extra. Price is fal's estimate." },
+  detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colorPrice: 0.55, multi: "tripo",
     note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges." },
   best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, colorPrice: 1.4, extraViews: 0.2, colorExtraViews: 0.6, multi: "views",
     note: "Top quality. Mark which side each photo shows; a straight front and a straight back photo help most." },
@@ -481,8 +493,11 @@ async function fal(model, input, { signal, onStatus }) {
 export function falRequest(engine, images, color = false) {
   const [front, ...rest] = images.map(dataUrl);
   if (engine === "test") return rest.length ? ["fal-ai/trellis/multi", { image_urls: [front, ...rest] }] : ["fal-ai/trellis", { image_url: front }];
-  if (engine === "draft" || engine === "detailed")
-    return ["tripo3d/h3.5/image-to-3d", { image_url: dataUrl(viewSet(images).front), texture: !!color, pbr: false, geometry_quality: engine === "detailed" ? "detailed" : "standard" }];
+  if (engine === "draft" || engine === "detailed") {
+    const { list } = tripoViews(images), opts = { texture: !!color, pbr: false, geometry_quality: engine === "detailed" ? "detailed" : "standard" };
+    return list.length > 1 ? ["tripo3d/h3.5/multiview-to-3d", { image_urls: list.map(dataUrl), ...opts }] : ["tripo3d/h3.5/image-to-3d", { image_url: dataUrl(list[0]), ...opts }];
+  }
+  if (engine === "blend") return rest.length ? ["fal-ai/trellis-2/multi", { image_urls: [front, ...rest] }] : ["fal-ai/trellis-2", { image_url: front }];
   if (engine === "best") {
     const set = viewSet(images), image_url = dataUrl(set.front);
     const input = color ? { image_url, generate_type: "Normal", texture_format: "png", texture_resolution: "2k", enable_pbr: false } : { image_url, generate_type: "Geometry" };
@@ -490,6 +505,16 @@ export function falRequest(engine, images, color = false) {
     return ["hunyuan-3d/v3.6/image-to-3d", input];
   }
   throw new Error(`unknown 3D engine ${engine}`);
+}
+
+/** Tripo multiview's photos: [front, left, back, right], filled in order with no gaps (fal rejects empty slots).
+ *  Returns the photos to send and, when some marked photos cannot be used, which. */
+export function tripoViews(images) {
+  const { front, views } = viewSet(images), side = (v) => views.find((x) => x.view === v)?.img;
+  const list = [front];
+  for (const v of ["left", "back", "right"]) { const img = side(v); if (!img) break; list.push(img); }
+  const unused = views.filter((x) => !list.includes(x.img)).map((x) => x.view);
+  return { list, unused };
 }
 
 /** Makes a mesh from one or more photos of the same object. */

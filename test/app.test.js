@@ -209,15 +209,19 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   const b = bounds(r.parts);
   assert.ok(Math.abs(b.size[2] - 58) < 0.01, b.size.join()); // 60 tall, 2 mm sliced off
   assert.ok(Math.abs(b.size[0] - 20) < 0.01 && Math.abs(b.size[1] - 40) < 0.01, b.size.join()); // upright: 10x20 footprint scaled x2
-  assert.ok(r.checks.some((c) => c.text === "All parts are watertight"), JSON.stringify(r.checks));
+  assert.ok(r.checks.some((c) => /^Watertight/.test(c.text)), JSON.stringify(r.checks));
   assert.ok(volume(r.parts[0]) > 0);
   delete process.env.FAL_KEY;
 });
 
+const near0 = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 test("sculpt: each fal.ai tier asks for shape only, and costs add up", async () => {
   const { falRequest, engineCost, ENGINES } = await import("../server/sculpt.js");
   const img = { mediaType: "image/png", data: "eA==" };
-  assert.deepEqual(Object.keys(ENGINES), ["test", "draft", "detailed", "best"]);
+  assert.deepEqual(Object.keys(ENGINES), ["test", "draft", "blend", "detailed", "best"]);
+  assert.equal(falRequest("blend", [img, img])[0], "fal-ai/trellis-2/multi");
+  assert.equal(falRequest("blend", [img])[0], "fal-ai/trellis-2");
+  near0(engineCost("blend", 3, false, true), 0.3);
   assert.equal(falRequest("test", [img, img])[0], "fal-ai/trellis/multi");
   assert.equal(falRequest("test", [img])[0], "fal-ai/trellis");
   const [draft, d] = falRequest("draft", [img, img]);
@@ -388,8 +392,61 @@ test("parts keep their own colors; extras beyond four are merged", async () => {
   assert.equal(r.parts[0].color, "#ff8000");
 });
 
-test("sculpt: single-photo tiers use the photo marked front", async () => {
-  const { falRequest } = await import("../server/sculpt.js");
-  const [, input] = falRequest("draft", [{ mediaType: "image/png", data: "AA==", view: "skip" }, { mediaType: "image/png", data: "BB==", view: "front" }]);
-  assert.equal(input.image_url, "data:image/png;base64,BB==");
+test("sculpt: Tripo takes front, left, back, right in order, with no gaps", async () => {
+  const { falRequest, tripoViews } = await import("../server/sculpt.js");
+  const pic = (data, view) => ({ mediaType: "image/png", data, view });
+  const [, one] = falRequest("draft", [pic("AA==", "skip"), pic("BB==", "front")]);
+  assert.equal(one.image_url, "data:image/png;base64,BB==");
+  const [model, four] = falRequest("detailed", [pic("R", "right"), pic("B", "back"), pic("F", "front"), pic("L", "left")]);
+  assert.equal(model, "tripo3d/h3.5/multiview-to-3d");
+  assert.deepEqual(four.image_urls.map((u) => u.split(",")[1]), ["F", "L", "B", "R"]);
+  assert.equal(four.geometry_quality, "detailed");
+  // A back photo without a left one cannot be placed: front only, and the back is reported as unused.
+  const gap = tripoViews([pic("F", "front"), pic("B", "back")]);
+  assert.equal(gap.list.length, 1);
+  assert.deepEqual(gap.unused, ["back"]);
+  assert.equal(falRequest("draft", [pic("F", "front"), pic("B", "back")])[0], "tripo3d/h3.5/image-to-3d");
+});
+
+test("watertight: broken meshes are rebuilt into closed solids", async () => {
+  const { isSolid, ensureSolid } = await import("../server/solid.js");
+  const { volume } = await import("../server/mesh.js");
+  const { parts: [ball] } = await runScript("s = sphere(20)");
+  assert.ok(isSolid(ball));
+  assert.equal(ensureSolid(ball).rebuilt, false);
+  const T = ball.triangles, broken = { positions: ball.positions, triangles: T.filter((_, i) => Math.floor(i / 3) % 9 !== 0) };
+  assert.ok(!isSolid(broken));
+  const { mesh, rebuilt } = ensureSolid(broken, { detail: 80 });
+  assert.ok(rebuilt && isSolid(mesh));
+  const ratio = volume(mesh) / volume(ball);
+  assert.ok(ratio > 0.9 && ratio < 1.12, `volume ratio ${ratio}`);
+});
+
+test("sculpt color: up to 4 colors, matched to the photos' own colors", async () => {
+  const { readMesh, buildSculpt, photoPaints } = await import("../server/sculpt.js");
+  const { PNG } = await import("pngjs");
+  // A photo: light grey backdrop, an orange body with a white chest and a small black nose.
+  const photo = new PNG({ width: 120, height: 120 });
+  for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) {
+    const d = Math.hypot(x - 60, y - 60), o = (y * 120 + x) * 4;
+    const c = d > 45 ? [205, 208, 212] : Math.hypot(x - 60, y - 40) < 6 ? [20, 16, 14] : y > 70 ? [245, 244, 240] : [214, 130, 60];
+    photo.data.set([...c, 255], o);
+  }
+  const paints = photoPaints([{ mediaType: "image/png", data: PNG.sync.write(photo).toString("base64") }]);
+  const hexes = paints.map((p) => p.rgb);
+  assert.equal(paints.length, 3, JSON.stringify(hexes)); // the backdrop is not a color of the object
+  // A model whose texture is a darker, duller render of the same three colors.
+  const { parts: [ball] } = await runScript("s = sphere(20)");
+  const tex = new PNG({ width: 3, height: 1 });
+  tex.data.set([150, 95, 50, 255, 180, 178, 170, 255, 25, 22, 20, 255]);
+  const uv = [];
+  for (let i = 0; i < ball.positions.length; i += 3) { const z = ball.positions[i + 2]; uv.push(z > 30 ? 0.17 : z > 12 ? 0.5 : 0.83, 0.5); }
+  const src = readMesh(meshGLB(ball, uv, PNG.sync.write(tex)), "m.glb");
+  src.photoPaints = paints;
+  const r = buildSculpt(src, { heightMm: 40, colors: 4 });
+  const palette = Object.values(r.parts[0].palette);
+  assert.equal(palette.length, 3, JSON.stringify(palette)); // up to 4, but only 3 are really there
+  for (const h of palette) assert.ok(hexes.includes(h), `${h} printed in the photo's shade (${hexes})`);
+  assert.ok(r.checks.some((c) => /matched to your photos/.test(c.text)));
+  assert.ok(r.checks.some((c) => /^Watertight/.test(c.text)));
 });

@@ -88,7 +88,7 @@ function writeFiles(d, name, data) {
   if (data.png) writeFileSync(join(d, "preview.png"), data.png);
   if (data.script) writeFileSync(join(d, "script.sculta"), data.script);
   if (data.images?.length) writeJson(join(d, "images.json"), data.images);
-  if (data.source) writeFileSync(join(d, "source.json.gz"), gzipSync(JSON.stringify(data.source)));
+  if (data.source) writeFileSync(join(d, "source.json.gz"), gzipSync(JSON.stringify(data.source, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v))));
 }
 const describe = (data) => ({
   parts: data.parts.map(({ name, slot, color }) => ({ name, slot, color })),
@@ -164,7 +164,11 @@ export function images(id, n) {
 }
 export function source(id, n) {
   const p = versionFile(id, n, "source.json.gz");
-  return p ? JSON.parse(gunzipSync(readFileSync(p)).toString("utf8")) : null;
+  if (!p) return null;
+  const src = JSON.parse(gunzipSync(readFileSync(p)).toString("utf8"));
+  // Older saves wrote typed arrays as {"0": …} objects.
+  for (const k of ["positions", "triangles", "colors"]) if (src[k] && !Array.isArray(src[k])) src[k] = Object.values(src[k]);
+  return src;
 }
 export function versionData(id, n) {
   const read = (f) => versionFile(id, n, f);

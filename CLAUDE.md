@@ -7,7 +7,7 @@ Local web app that turns text or images into printable models for a Bambu Lab P2
 
 ## Layout
 - `server/` — `generate.js` pipeline, `llm.js` headless Claude CLI, `engine.js` runs Sculta in a worker,
-  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised color art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `paint.js` model colors → AMS color painting, `threemf.js` Bambu project 3MF
+  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised color art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `paint.js` model and photo colors → AMS color painting, `solid.js` watertight check and rebuild (manifold-3d), `threemf.js` Bambu project 3MF
 - `templates/` — generated P2S project settings (`scripts/make-templates.mjs`); do not edit by hand
 - `web/` — plain HTML/JS with three.js, no build step
 - `prompts/system.md` — modelling rules Claude follows. Improve this when prints come out wrong.
