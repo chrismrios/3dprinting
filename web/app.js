@@ -234,7 +234,7 @@ function drawLibrary() {
   },
   ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : []),
   p.latest ? thumbImage(p, "libthumb", 40) : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
-  el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })),
+  el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}${p.cost ? ` · $${p.cost.toFixed(2)}` : ""}` })),
   ...(lib.selecting ? [] : [el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) })]))));
   const n = lib.picked.size;
   $("#libCount").textContent = n ? `${n} selected` : "Tap models to select";

@@ -3,7 +3,7 @@
 
 export const VIEW_OPTIONS = {
   kind: [["", "All types"], ["design", "Designs"], ["art", "Raised art"], ["sculpt", "Figures"], ["archived", "Archived"]],
-  sort: [["new", "Newest"], ["rating", "Top rated"], ["name", "Name"], ["old", "Oldest"]],
+  sort: [["new", "Newest"], ["rating", "Top rated"], ["cost", "Cost"], ["name", "Name"], ["old", "Oldest"]],
 };
 
 const time = (p) => Date.parse(p.updated || p.created || 0) || 0;
@@ -11,6 +11,7 @@ const SORTS = {
   new: (a, b) => time(b) - time(a),
   old: (a, b) => time(a) - time(b),
   rating: (a, b) => (b.rating || 0) - (a.rating || 0) || time(b) - time(a),
+  cost: (a, b) => (b.cost || 0) - (a.cost || 0) || time(b) - time(a),
   name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
 };
 

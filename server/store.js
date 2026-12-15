@@ -87,12 +87,15 @@ export const kindOf = (mode) => (mode === "relief" ? "art" : ["sculpt", "meshy"]
 
 export function listProjects() {
   if (!existsSync(PROJECTS)) return [];
+  // What each model cost on fal.ai, from the spending log (list prices); designs and raised art cost nothing there.
+  const cost = {};
+  if (existsSync(SPENDING)) for (const e of readJson(SPENDING)) cost[e.projectId] = (cost[e.projectId] || 0) + (e.cost || 0);
   return readdirSync(PROJECTS)
     .filter((id) => existsSync(join(PROJECTS, id, "project.json")))
     .map((id) => {
       const { versions, ...p } = getProject(id);
       const last = versions.at(-1);
-      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
+      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), cost: Math.round((cost[id] || 0) * 100) / 100, updated: last?.updated ?? last?.created ?? p.created };
     })
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }

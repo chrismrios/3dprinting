@@ -239,6 +239,8 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   assert.equal(after.runs, before.runs + 1);
   near0(after.total - before.total, 0.4); // Draft with color
   assert.equal(after.recent[0].name, "Spend");
+  const listed = (await (await fetch(base + "/api/projects")).json()).find((p) => p.name === "Spend");
+  near0(listed.cost, 0.4); // the gallery shows what the model cost
   delete process.env.FAL_KEY;
   delete process.env.FAL_BALANCE_URL;
 });
