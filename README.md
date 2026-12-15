@@ -33,6 +33,19 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 - **Figures:** mark which side each photo shows (Front, Left side, Back, Right side). Every figure is checked
   to be watertight and is rebuilt if it isn't.
 
+## Keys and accounts
+Each person uses their own accounts. Nothing is shared through this repository.
+
+| What | Needed for | How to add it |
+|---|---|---|
+| **Claude** | Design, chat, prompt builder | No key. The app uses the Claude Code CLI you are signed in to, on your own plan. |
+| **fal.ai key** | Sculpted figures only | Make a key at fal.ai (Dashboard → API keys) and add credit. Then paste it in **Settings → fal.ai key**, or in the box that appears when you pick a paid figure tier. |
+| **Bambu Studio** | Opening, slicing, print time | No key. Set its path in Settings if it isn't found. |
+
+The fal.ai key is saved only in `data/settings.json` on your PC. That folder is excluded from git, and the key is
+never sent to the browser. If you'd rather not keep the key on disk, set the `FAL_KEY` environment variable
+before `npm start`.
+
 ## Phone access
 Run `tailscale serve --bg --https=3456 http://127.0.0.1:3456` once. The app then works on any device in your
 tailnet (`/browse.html` is a light model browser). It is never exposed to the internet.

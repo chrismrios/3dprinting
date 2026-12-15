@@ -3,3 +3,7 @@ data/
 *.log
 .env
 data-server*.log
+
+# your own screenshots and stray slicer output
+uat/
+result.json
