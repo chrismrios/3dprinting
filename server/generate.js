@@ -168,7 +168,7 @@ export function spendEstimate(engine, photos, color) {
 async function sculpt(job, emit, signal) {
   const s = job.sculpt || {}, images = (job.images || []).filter((i) => i.view !== "skip");
   const params = sculptParams(s.params);
-  const candidates = [];
+  const candidates = [], spends = [];
   if (s.engine === "import") {
     if (!s.file?.data) throw new Error("choose a model file (GLB, OBJ or STL)");
     candidates.push({ mesh: readMesh(Buffer.from(s.file.data, "base64"), s.file.name), label: s.file.name });
@@ -187,7 +187,7 @@ async function sculpt(job, emit, signal) {
         if (unused.length) notes.push({ level: "warn", text: `Tripo takes photos in the order front, left side, back, right side with none missing, so it did not use your ${unused.join(" and ")} photo. Add a Left side photo, or use Blend or Best, which take any sides` });
       }
       const cost = engineCost(s.engine, set.length, false, s.color, e.multi === "views" ? viewSet(set).views.length : 0);
-      store.addSpend({ engine: s.engine, color: !!s.color, cost, name: job.name || "Figure" }, spendEstimate);
+      spends.push(store.addSpend({ engine: s.engine, color: !!s.color, cost, name: job.name || "Figure" }, spendEstimate));
       candidates.push({ mesh, notes, cost, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
     }
   }
@@ -203,6 +203,7 @@ async function sculpt(job, emit, signal) {
     last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine, cost: c.cost });
     projectId = last.projectId;
   }
+  store.tagSpend(spends, projectId);
   emit({ type: "done", projectId, n: last.n });
 }
 

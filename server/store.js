@@ -43,9 +43,18 @@ export function spending(estimate) {
   writeJson(SPENDING, entries);
   return entries;
 }
+/** Logs a paid run at once (so a failure later still counts it) and returns its id, for tagging it with its model. */
 export function addSpend(entry, estimate) {
-  const entries = spending(estimate);
-  entries.push({ at: new Date().toISOString(), ...entry });
+  const entries = spending(estimate), id = randomUUID();
+  entries.push({ id, at: new Date().toISOString(), ...entry });
+  writeJson(SPENDING, entries);
+  return id;
+}
+/** The model a run was for, once that model is saved: the gallery shows each model's cost from this. */
+export function tagSpend(ids, projectId) {
+  if (!ids.length || !existsSync(SPENDING)) return;
+  const entries = readJson(SPENDING);
+  for (const e of entries) if (ids.includes(e.id)) e.projectId = projectId;
   writeJson(SPENDING, entries);
 }
 
