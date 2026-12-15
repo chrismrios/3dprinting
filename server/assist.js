@@ -8,7 +8,7 @@ import { myMagnet, magnetNote } from "./store.js";
 const NOZZLE_MM = 0.4;
 
 const COMMON = `You write prompts for a person making 3D prints on a Bambu Lab P2S with a 4-color AMS (one nozzle, 0.4 mm).
-Answer with one \`\`\`json block only, no other text. Tips are about the picture or the app settings only, never print order or slicer steps.`;
+Write in US English. Answer with one \`\`\`json block only, no other text. Tips are about the picture or the app settings only, never print order or slicer steps.`;
 
 // When the user leaves size or colors on Auto, the model chooses what suits the idea.
 const AUTO_COLORS = "as few solid colors as the idea really needs (1 to 4; one is fine when color adds nothing)";

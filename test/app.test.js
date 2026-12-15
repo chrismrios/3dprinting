@@ -552,3 +552,18 @@ test("library: archive keeps a model out of the gallery, bulk delete removes sev
   assert.ok(!list.some((p) => ids.slice(1).includes(p.id)));
   assert.equal((await send("/api/projects/bulk", "POST", { ids: ["../x"], action: "delete" })).status, 400);
 });
+
+test("my magnets: saved in settings, shown to the page, and checked", async (t) => {
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const put = (body) => fetch(base + "/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  assert.deepEqual((await (await fetch(base + "/api/settings")).json()).magnet, { dia: 6, thick: 2 });
+  assert.equal((await put({ magnet: { dia: 10, thick: 3 } })).status, 200);
+  assert.deepEqual((await (await fetch(base + "/api/settings")).json()).magnet, { dia: 10, thick: 3 });
+  assert.equal((await put({ magnet: { dia: 0, thick: 3 } })).status, 400);
+  const { magnetNote } = await import("../server/store.js");
+  assert.match(magnetNote(), /10 × 3 mm/);
+  await put({ magnet: { dia: 6, thick: 2 } });
+});
