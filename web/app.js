@@ -4,7 +4,7 @@ import { thumbImage } from "./thumbs.js";
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const viewer = createViewer($("#viewer"));
-const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], chatPics: [] };
+const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], picsByKind: {}, chatPics: [] };
 const KIND_ICON = { design: "🔧", art: "🪙", sculpt: "🐕" };
 const CHAT_HINT = {
   design: "Make the lip 2 mm taller and add a 6 mm notch for the cable… or ask a question",
@@ -46,8 +46,9 @@ const base64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0
 const asImage = async (file, maxSide = 1400) => ({ mediaType: "image/png", data: (await fileToCanvas(file, maxSide)).toDataURL("image/png").split(",")[1] });
 
 async function addPics(list, files, max, box) {
-  for (const f of files) if (list.length < max) list.push({ file: f, thumb: (await fileToCanvas(f, 160)).toDataURL() });
-  if (files.length && list.length >= max) toast(`Up to ${max} picture${max > 1 ? "s" : ""}`);
+  let skipped = 0;
+  for (const f of files) if (list.length < max) list.push({ file: f, thumb: (await fileToCanvas(f, 160)).toDataURL() }); else skipped++;
+  if (skipped) toast(`Up to ${max} picture${max > 1 ? "s" : ""}`);
   showPics(list, box);
 }
 function showPics(list, box) {
@@ -115,6 +116,9 @@ function applySuggested(kind, s) {
 }
 
 function setKind(kind) {
+  // Each type keeps its own pictures: a badge picture must not ride along to Claude or fal.ai.
+  state.picsByKind[state.kind] = state.pics;
+  state.pics = state.picsByKind[kind] ||= [];
   state.kind = kind;
   setBuilder(kind);
   for (const b of $("#kinds").children) b.classList.toggle("on", b.dataset.kind === kind);
@@ -400,6 +404,7 @@ $("#deleteVersionBtn").onclick = guard(async () => {
 $("#cancelBtn").onclick = guard(() => state.job && api(`jobs/${state.job}`, "DELETE"));
 $("#newBtn").onclick = guard(async () => {
   $("#createForm").reset();
+  for (const list of Object.values(state.picsByKind)) list.length = 0;
   state.pics.length = 0;
   showPics(state.pics, $("#picList"));
   state.project = null;
