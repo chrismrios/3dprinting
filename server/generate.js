@@ -133,9 +133,15 @@ function save(job, result, kind, extra = {}) {
   return { ...v, projectId };
 }
 
+/** Raised-art settings, with the user's own magnets as the magnet size. */
+function artSchema() {
+  const { dia, thick } = store.myMagnet();
+  return { ...RELIEF_PARAMS, magnetDia: `magnet pocket diameter in mm, 0 = none; the user's magnets are ${dia} × ${thick} mm, so use ${dia}`, magnetDepth: `magnet pocket depth in mm (${thick + 0.2} for the user's magnets)` };
+}
+
 async function design(job, emit, signal) {
   if (!job.prompt?.trim() && !job.images?.length) throw new Error("describe the model or attach a picture");
-  const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`,
+  const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`, store.magnetNote(),
     job.glue && "Make it as glue-together pieces: each color its own piece, printed separately and glued after (see Glue-together pieces)."].filter(Boolean).join("\n\n");
   const result = await cadLoop({ base, images: job.images || [], model: job.model, reviews: job.selfCheck ? REVIEW_ROUNDS : 0, emit, signal });
   const v = save(job, result, "design");
@@ -149,7 +155,7 @@ async function relief(job, emit, signal) {
   let params = reliefParams(job.relief), summary = "";
   if (job.prompt?.trim()) {
     emit({ type: "status", text: "Claude is choosing the settings…" });
-    const r = await askSettings({ what: "a picture turned into raised or flat color artwork (coin, magnet, badge, keychain, sign)", schema: RELIEF_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
+    const r = await askSettings({ what: "a picture turned into raised or flat color artwork (coin, magnet, badge, keychain, sign)", schema: artSchema(), current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
     if (r.changes) params = reliefParams({ ...params, ...r.changes });
     summary = r.text;
   }
@@ -241,7 +247,7 @@ async function chat(job, emit, signal) {
     const art = meta.mode === "relief";
     const r = await askSettings({
       what: art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
-      schema: art ? RELIEF_PARAMS : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
+      schema: art ? artSchema() : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
       images: [...images, ...attached], model: job.model, emit, signal,
     });
     reply = r.text;
@@ -264,6 +270,7 @@ async function chat(job, emit, signal) {
       `Current script:\n\`\`\`sculta\n${script}\n\`\`\`\nParts: ${parts}\nPrint checks:\n${checkList(meta.checks)}`,
       `Attached: ${images.length ? `${images.length} original reference picture(s), ` : ""}${preview ? "the current render (four views), " : ""}${attached.length ? `${attached.length} new picture(s) from the user` : ""}.`,
       `User rating: ${meta.rating ? `${meta.rating}/5` : "none"}. Print test: ${meta.printResult}.${meta.notes ? ` Print notes: ${meta.notes}` : ""}`,
+      store.magnetNote(),
       `User: ${message}`,
       "If this is a question or needs no change, answer briefly in plain text without a script. "
       + "If it asks for a change, say what you changed in one to three sentences, then return the full updated script in one ```sculta block. "

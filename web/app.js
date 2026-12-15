@@ -107,7 +107,7 @@ $("#bGo").onclick = guard(async () => {
 function applySuggested(kind, s) {
   // A select only takes a value it offers; anything else would blank it.
   const set = (id, v) => { const e = $(id); if (v === undefined || v === null || !e) return; if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return; e.value = v; };
-  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); set("#magnetDia", s.magnetDia); set("#holeDia", s.holeDia); widthHint(); }
+  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); if (s.magnetDia !== undefined) setMagnet(+s.magnetDia); set("#holeDia", s.holeDia); widthHint(); }
   if (kind === "sculpt") {
     if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine);
     if (s.color !== undefined) $("#color").checked = !!s.color;
@@ -195,8 +195,25 @@ async function loadSpending() {
     el("ul", {}, ...s.recent.map((e) => el("li", { textContent: `${new Date(e.at).toLocaleDateString()} · ${e.name || e.engine} · ${state.settings?.engines?.[e.engine]?.label || e.engine}${e.color ? " with color" : ""} · ${money(e.cost)}` }))));
 }
 
+/** The magnet menu fills the pocket size: none, the user's own magnets (from Settings), or a size typed in. */
+const mine = () => state.settings?.magnet || { dia: 6, thick: 2 };
+function showMagnetChoice() {
+  const m = mine(), choice = $("#magnetChoice").value;
+  $("#magnetChoice").options[1].textContent = `My magnets (${m.dia} × ${m.thick} mm)`;
+  $("#magnetCustom").hidden = choice !== "other";
+  if (choice === "none") $("#magnetDia").value = 0;
+  if (choice === "mine") { $("#magnetDia").value = m.dia; $("#magnetDepth").value = +(m.thick + 0.2).toFixed(1); }
+}
+function setMagnet(dia, depth) {
+  const m = mine();
+  $("#magnetChoice").value = !dia ? "none" : dia === m.dia && (depth === undefined || Math.abs(depth - (m.thick + 0.2)) < 0.01) ? "mine" : "other";
+  if (dia) { $("#magnetDia").value = dia; if (depth !== undefined) $("#magnetDepth").value = depth; }
+  showMagnetChoice();
+}
+$("#magnetChoice").onchange = showMagnetChoice;
 async function loadSettings() {
   state.settings = await api("settings");
+  showMagnetChoice();
   const s = state.settings, keep = $("#engine").value || "draft";
   $("#engine").replaceChildren(
     ...Object.entries(s.engines).map(([v, t]) => el("option", { value: v,
@@ -355,7 +372,7 @@ const ADJUST = {
   relief: () => [
     ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
     ["style", "Top", [["flat", "Flat"], ["raised", "Raised design"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
-    ["magnetDia", "Magnet ⌀ (0 = none)", { min: 0, max: 60, step: 0.5 }], ["holeDia", "Hang hole ⌀ (0 = none)", { min: 0, max: 15, step: 0.5 }],
+    ["magnet", "Magnet", null], ["holeDia", "Hang hole ⌀ (0 = none)", { min: 0, max: 15, step: 0.5 }],
   ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
@@ -373,6 +390,14 @@ function showAdjust(v, parts) {
   const fields = design ? scriptKnobs(script) : ADJUST[v.mode]?.(parts.some((p) => p.paint)) || [];
   $("#adjust").hidden = !fields.length;
   $("#adjustFields").replaceChildren(...fields.map(([key, label, opts, value]) => {
+    if (key === "magnet") {
+      // One menu for both pocket numbers: none, the user's magnets, or the size this model has now.
+      const m = mine(), dia = +(v.params?.magnetDia || 0), depth = +(v.params?.magnetDepth || 0);
+      const choices = [["0:0", "None"], [`${m.dia}:${+(m.thick + 0.2).toFixed(1)}`, `My magnets (${m.dia} × ${m.thick} mm)`]];
+      const now = dia ? `${dia}:${depth}` : "0:0";
+      if (!choices.some(([c]) => c === now)) choices.push([now, `${dia} mm, ${depth} mm deep`]);
+      opts = choices; value = now;
+    }
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -391,7 +416,12 @@ $("#adjustBtn").onclick = guard(async () => {
     for (const i of changed) script = script.replace(new RegExp(`^(${i.dataset.key}\\s*=\\s*)-?\\d+(?:\\.\\d+)?`, "m"), (_, head) => head + i.value);
     job = { mode: "script", projectId: state.project.id, n: v.n, script, adjusted: true };
   } else {
-    job = { mode: "tune", projectId: state.project.id, n: v.n, changes: Object.fromEntries(changed.map((i) => [i.dataset.key, i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value])) };
+    const changes = {};
+    for (const i of changed) {
+      if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth }) }); }
+      else changes[i.dataset.key] = i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
+    }
+    job = { mode: "tune", projectId: state.project.id, n: v.n, changes };
   }
   const done = await run(job);
   await openProject(done.projectId, done.n);
@@ -610,12 +640,14 @@ $("#settingsBtn").onclick = () => {
   $("#bambuPath").value = state.settings.bambuPath;
   $("#falKey").value = "";
   $("#falKey").placeholder = state.settings.fal ? "saved" : "not set";
+  $("#magDia").value = mine().dia;
+  $("#magThick").value = mine().thick;
   loadSpending();
   $("#settings").showModal();
 };
 $("#settings").onclose = guard(async () => {
   if ($("#settings").returnValue !== "save") return;
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value });
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value } });
   await loadSettings();
   toast("Settings saved");
 });

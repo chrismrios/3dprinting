@@ -3,6 +3,7 @@
 // here. Runs on a small, fast model through the user's Claude subscription.
 import { askClaude } from "./llm.js";
 import { extractJson } from "./generate.js";
+import { myMagnet, magnetNote } from "./store.js";
 
 const NOZZLE_MM = 0.4;
 
@@ -27,7 +28,7 @@ no gradients, shading, glow, texture, noise or photo detail; every line, gap and
 centered on a square canvas with even margins; strong contrast between neighbouring colors.
 JSON fields: "name" (2-4 words), "prompt" (one paragraph for Gemini, naming each color), "settings" (for the app:
 "widthMm" number${sizeMm ? ` (${sizeMm})` : ""}, "backing" one of outline|circle|rounded|rect, "style" flat|raised, "colors" the number of colors, "magnetDia" mm or 0,
-"holeDia" mm or 0 — a keychain gets a 4 mm hole, a fridge magnet a pocket for a 10 mm magnet unless the user says otherwise),
+"holeDia" mm or 0 — a keychain gets a 4 mm hole, a fridge magnet magnetDia ${myMagnet().dia} (the user's ${myMagnet().dia} × ${myMagnet().thick} mm magnets) unless the user says otherwise),
 "tips" (up to 3 short strings).`;
   }
   if (kind === "sculpt") {
@@ -49,7 +50,7 @@ The user describes something to design; Claude in this app will model it in CAD 
 Write the prompt Claude should get: what it is and what it is for, key dimensions in millimetres (${sizeMm ? `about ${sizeMm} mm overall` : "choose a size that suits its use and what it must hold; estimate sensibly and say so when unsure"}),
 what it must fit (devices, screws, magnets with exact sizes if known), tolerances for fits (0.2-0.3 mm per side),
 printability (flat base, no unsupported overhangs past 45°, walls at least 1.2 mm), and ${colors ? `${colors} colors` : AUTO_COLORS}, saying what
-each color is for. Do not add colors or size requirements the idea does not call for.
+each color is for. Do not add colors or size requirements the idea does not call for. ${magnetNote()}
 JSON fields: "name" (2-4 words), "prompt" (one paragraph), "questions" (up to 3 short things to measure or decide, if any), "tips" (up to 2).`;
 }
 

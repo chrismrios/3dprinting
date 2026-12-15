@@ -9,7 +9,7 @@ import { write3MF, pieces } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
-const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "" };
+const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", magnet: { dia: 6, thick: 2 } };
 const MAX_UNDO = 15;
 const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz"];
 
@@ -65,12 +65,24 @@ export function getSettings() {
 /** What the browser may see: never the keys themselves. */
 export function publicSettings() {
   const s = getSettings();
-  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY) };
+  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY), magnet: myMagnet() };
 }
+/** The user's magnets (disc diameter × thickness, mm): magnet pockets use them unless told otherwise. */
+export function myMagnet() {
+  const m = getSettings().magnet || {};
+  return { dia: +m.dia > 0 ? +m.dia : 6, thick: +m.thick > 0 ? +m.thick : 2 };
+}
+/** A pocket for the user's magnets: 0.3 mm wider (in relief.js) and 0.2 mm deeper, so it sits flush with room for glue. */
+export const magnetNote = () => { const { dia, thick } = myMagnet(); return `The user's magnets are ${dia} × ${thick} mm discs: use that size for any magnet pocket unless told otherwise (pocket ${dia + 0.3} mm wide, ${thick + 0.2} mm deep).`; };
 export function saveSettings(input = {}) {
   mkdirSync(DATA, { recursive: true });
   const s = getSettings();
   if (input.bambuPath) s.bambuPath = String(input.bambuPath);
+  if (input.magnet) {
+    const dia = +input.magnet.dia, thick = +input.magnet.thick;
+    if (!(dia >= 2 && dia <= 60 && thick >= 0.5 && thick <= 10)) throw new Error("magnet size: diameter 2–60 mm, thickness 0.5–10 mm");
+    s.magnet = { dia, thick };
+  }
   // An empty field keeps the saved key; "-" clears it.
   for (const k of ["falKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
   writeJson(join(DATA, "settings.json"), s);
