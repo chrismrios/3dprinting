@@ -48,6 +48,7 @@
       <div data-for="design">
         <label>Claude model<select id="model"><option value="opus">Opus (best results)</option><option value="sonnet">Sonnet (faster, uses less)</option></select></label>
         <label class="check"><input id="selfCheck" type="checkbox" checked> Claude reviews its render (2 rounds)</label>
+        <label class="check" title="Each color becomes its own piece with snug peg-and-socket joints. Print each in one color, then glue: no color changes at all"><input id="glue" type="checkbox"> <span>Glue-together pieces <span class="muted">(each color its own piece, no color changes)</span></span></label>
       </div>
 
       <div data-for="art">
@@ -93,9 +94,15 @@
 
       <button class="primary wide" id="createBtn">Generate</button>
     </form>
-    <h3>Library</h3>
+    <h3>Library <span class="muted" id="libTotal"></span></h3>
     <input id="libSearch" type="search" placeholder="Search your models">
+    <div class="row libBar"><select id="libKind"></select><select id="libSort"></select><button type="button" id="libSelect">Select</button></div>
+    <div class="row libBar" id="libActions" hidden>
+      <span class="muted" id="libCount" style="flex:1">Tap models to select</span>
+      <button type="button" id="libAll">All</button><button type="button" id="libArchive">Archive</button><button type="button" id="libDelete" class="danger">Delete</button>
+    </div>
     <ul id="library"></ul>
+    <p class="muted" id="libEmpty" hidden></p>
   </aside>
 
   <section id="stage">
@@ -125,6 +132,10 @@
       <button id="adjustBtn" class="wide">Rebuild with these</button>
     </details>
     <div id="printBox">
+      <div id="layoutBox" hidden>
+        <div class="muted" id="layoutNote"></div>
+        <div class="row tabs"><button type="button" data-layout="together">Together, one plate</button><button type="button" data-layout="plates">One plate per color</button></div>
+      </div>
       <p id="printInfo" class="muted">Print time, color changes and filament come from Bambu Studio's own slicer.</p>
       <div class="row"><button id="sliceBtn" style="flex:1">Check print time</button><button id="sendBtn2" style="flex:1" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there">Send to printer</button></div>
     </div>

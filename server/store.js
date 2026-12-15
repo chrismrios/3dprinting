@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { writeSTL } from "./mesh.js";
-import { write3MF } from "./threemf.js";
+import { write3MF, pieces } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
@@ -96,19 +96,33 @@ export function listProjects() {
     })
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }
-export function renameProject(id, name) {
+/** Renames a model and/or archives it: an archived model is kept but left out of the gallery. */
+export function updateProject(id, { name, archived } = {}) {
   const p = readJson(join(dir(id), "project.json"));
-  p.name = String(name).trim().slice(0, 80) || p.name;
+  if (name !== undefined) p.name = String(name).trim().slice(0, 80) || p.name;
+  if (archived !== undefined) { if (archived) p.archived = true; else delete p.archived; }
   writeJson(join(dir(id), "project.json"), p);
   return p;
+}
+export const renameProject = (id, name) => updateProject(id, { name });
+/** Several models at once: delete, archive or restore. */
+export function bulkProjects(ids, action) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500) throw new Error("choose some models");
+  if (!["delete", "archive", "restore"].includes(action)) throw new Error("unknown action");
+  for (const id of ids) {
+    dir(id); // checks the id
+    if (action === "delete") deleteProject(id);
+    else updateProject(id, { archived: action === "archive" });
+  }
+  return { done: ids.length };
 }
 export const deleteProject = (id) => rmSync(dir(id), { recursive: true, force: true });
 
 /** Writes a version's files. data: { parts, png, script, images, source } */
-function writeFiles(d, name, data) {
+function writeFiles(d, name, data, layout) {
   writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts));
   writeFileSync(join(d, "model.stl"), writeSTL(data.parts));
-  writeFileSync(join(d, "model.3mf"), write3MF(data.parts, name));
+  writeFileSync(join(d, "model.3mf"), write3MF(data.parts, name, { platePerPiece: layout === "plates" }));
   if (data.png) writeFileSync(join(d, "preview.png"), data.png);
   if (data.script) writeFileSync(join(d, "script.sculta"), data.script);
   if (data.images?.length) writeJson(join(d, "images.json"), data.images);
@@ -116,7 +130,7 @@ function writeFiles(d, name, data) {
 }
 const describe = (data) => ({
   parts: data.parts.map(({ name, slot, color }) => ({ name, slot, color })),
-  hasScript: !!data.script, hasPreview: !!data.png, params: data.params || null,
+  hasScript: !!data.script, hasPreview: !!data.png, params: data.params || null, pieces: pieces(data.parts).groups.length,
 });
 
 export function addVersion(id, meta, data) {
@@ -140,8 +154,20 @@ export function replaceVersion(id, n, change, data) {
   rmSync(join(d, "slice.json"), { force: true }); // and its print estimate is out of date
   rmSync(join(d, "slice"), { recursive: true, force: true });
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
-  writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) });
+  writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) }, meta.layout);
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
+  writeJson(join(d, "meta.json"), full);
+  return full;
+}
+/** Pieces together on one plate, or each piece on its own plate (no color changes between pieces). */
+export function setLayout(id, n, layout) {
+  if (!["together", "plates"].includes(layout)) throw new Error("unknown layout");
+  const d = dir(id, n), meta = readJson(join(d, "meta.json"));
+  const parts = JSON.parse(readFileSync(join(d, "mesh.json"), "utf8"));
+  writeFileSync(join(d, "model.3mf"), write3MF(parts, getProject(id).name, { platePerPiece: layout === "plates" }));
+  rmSync(join(d, "slice.json"), { force: true }); // the print estimate changes with the plates
+  rmSync(join(d, "slice"), { recursive: true, force: true });
+  const full = { ...meta, layout, pieces: pieces(parts).groups.length };
   writeJson(join(d, "meta.json"), full);
   return full;
 }

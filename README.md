@@ -28,6 +28,18 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 6. **Open in Bambu Studio**, or **Send to printer** through Bambu Connect.
 7. Rate the result and add print notes. Later designs learn from them.
 
+## Multi-piece and glue-together designs
+- Ask for pieces ("a box with a lid") and Claude lays them out ready to print, with fit gaps built in.
+- Tick **Glue-together pieces** and each color becomes its own piece, with snug peg-and-socket or inlay
+  joints (0.1 mm per side, room for glue). Print each in one color and glue them: no color changes at all.
+- In the model panel, choose **Together, one plate** or **One plate per color**. Per color, pieces of the same
+  color share a plate, so nothing changes color mid-print (a box and lid: 1 h 50 m and 44 changes together,
+  46 m and none per color).
+
+## Your library
+Search, filter by type, and sort by newest, top rated or name, in the app and on the phone gallery.
+**Select** picks several models to **Archive** (kept, but out of the gallery; see them under Archived) or **Delete**.
+
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a
   single-color one. Print small, or several copies at once.

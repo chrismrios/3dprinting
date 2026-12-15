@@ -1,7 +1,7 @@
 // Bambu Studio on this PC, used headless: slices a model's 3MF for real print time, color changes and filament,
 // and hands the sliced file to Bambu Connect, Bambu's sanctioned route from other apps to the printer.
 import { execFile, spawn, execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import * as store from "./store.js";
 
@@ -29,20 +29,23 @@ async function slice(id, n) {
       { timeout: 15 * 60000, windowsHide: true, maxBuffer: 1 << 24 }, (err) => (existsSync(join(out, "result.json")) ? ok() : fail(err || new Error("Bambu Studio did not slice the model")))));
     const r = JSON.parse(readFileSync(join(out, "result.json"), "utf8"));
     if (r.return_code !== 0) throw new Error(`Bambu Studio: ${r.error_string || "slicing failed"}`);
-    const plate = r.sliced_plates?.[0] || {}, t = plate.feature_type_times || {};
-    const filaments = plate.filaments || [];
+    // Every plate counts: a model laid out one piece per plate prints as several jobs.
+    const plates = r.sliced_plates?.length ? r.sliced_plates : [{}];
+    const sum = (f) => plates.reduce((s, p) => s + (f(p) || 0), 0);
+    const filaments = plates.flatMap((p) => p.filaments || []);
     const summary = {
-      seconds: Math.round(plate.total_predication ?? 0) + Math.round(r.prepare_time ?? 0),
-      changes: plate.filament_change_times ?? 0,
+      seconds: Math.round(sum((p) => p.total_predication)) + Math.round(r.prepare_time ?? 0),
+      changes: sum((p) => p.filament_change_times),
       grams: filaments.reduce((s, f) => s + (f.total_used_g || 0), 0),
       modelGrams: filaments.reduce((s, f) => s + (f.main_used_g || 0), 0),
       // Time spent purging and on the prime tower: what color changes cost.
-      colorSeconds: Math.round((t.Flush || 0) + (t["Prime tower"] || 0)),
-      warnings: [plate.warning_message, ...(plate.warnings || []).map((w) => w.msg || w)].flat().filter(Boolean).map(String),
+      colorSeconds: Math.round(sum((p) => (p.feature_type_times?.Flush || 0) + (p.feature_type_times?.["Prime tower"] || 0))),
+      plates: plates.length,
+      warnings: plates.flatMap((p) => [p.warning_message, ...(p.warnings || []).map((w) => w.msg || w)]).flat().filter(Boolean).map(String),
       sliced: existsSync(join(out, "sliced.gcode.3mf")),
       at: new Date().toISOString(),
     };
-    for (const f of ["plate_1.gcode"]) rmSync(join(out, f), { force: true });
+    for (const f of readdirSync(out)) if (/^plate_\d+\.gcode$/.test(f)) rmSync(join(out, f), { force: true }); // kept inside sliced.gcode.3mf
     writeFileSync(join(dirname(model), "slice.json"), JSON.stringify(summary, null, 1));
     return summary;
   })();

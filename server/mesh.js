@@ -121,7 +121,7 @@ function paintSpans({ positions: P, triangles: T, paint }) {
   }
   return [...spans.values()];
 }
-const slotsOf = (p) => (p.paint ? [...new Set(p.paint)] : [p.slot]);
+export const slotsOf = (p) => (p.paint ? [...new Set(p.paint)] : [p.slot]);
 
 const LAYER = 0.2, PURGE_G = 0.45; // grams per swap on a P2S with the default flush volumes
 

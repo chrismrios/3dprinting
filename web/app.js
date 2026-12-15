@@ -1,5 +1,6 @@
 import { createViewer } from "./viewer.js";
 import { thumbImage } from "./thumbs.js";
+import { arrange, bindControls } from "./gallery.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -213,21 +214,52 @@ $("#connectBtn").onclick = guard(async () => {
 });
 $("#connectKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#connectBtn").click(); } };
 
+// ---------- library: search, filter, sort, select several ----------
+const lib = { all: [], picked: new Set(), selecting: false };
+const libView = bindControls({ search: $("#libSearch"), kind: $("#libKind"), sort: $("#libSort") }, () => drawLibrary(), "library");
 async function loadLibrary() {
-  const list = await api("projects");
-  $("#library").replaceChildren(...list.map((p) => el("li", {
-    className: p.id === state.project?.id ? "on" : "",
-    onclick: guard(() => openProject(p.id)),
-  }, p.latest ? thumbImage(p, "libthumb", 40) : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
+  lib.all = await api("projects");
+  drawLibrary();
+}
+function drawLibrary() {
+  const view = libView(), shown = arrange(lib.all, view), archivedView = view.kind === "archived";
+  const live = lib.all.filter((p) => !p.archived).length, archived = lib.all.length - live;
+  $("#libTotal").textContent = `${live}${archived ? ` · ${archived} archived` : ""}`;
+  $("#libArchive").textContent = archivedView ? "Restore" : "Archive";
+  $("#libEmpty").hidden = shown.length > 0;
+  $("#libEmpty").textContent = archivedView ? "Nothing archived. Archive models you want to keep but not see." : lib.all.length ? "No models match." : "No models yet.";
+  $("#library").replaceChildren(...shown.map((p) => el("li", {
+    className: [p.id === state.project?.id && !lib.selecting ? "on" : "", lib.picked.has(p.id) ? "picked" : ""].join(" "),
+    onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id))),
+  },
+  ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : []),
+  p.latest ? thumbImage(p, "libthumb", 40) : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
   el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })),
-  el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }))));
-  filterLibrary(); // a search stays applied when the list is redrawn
+  ...(lib.selecting ? [] : [el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) })]))));
+  const n = lib.picked.size;
+  $("#libCount").textContent = n ? `${n} selected` : "Tap models to select";
+  $("#libArchive").disabled = $("#libDelete").disabled = !n;
 }
-function filterLibrary() {
-  const q = $("#libSearch").value.trim().toLowerCase();
-  for (const li of $("#library").children) li.hidden = !!q && !li.querySelector(".grow").textContent.toLowerCase().includes(q);
+function togglePick(id) { lib.picked.has(id) ? lib.picked.delete(id) : lib.picked.add(id); drawLibrary(); }
+function setSelecting(on) {
+  lib.selecting = on; lib.picked.clear();
+  $("#libActions").hidden = !on;
+  $("#libSelect").textContent = on ? "Done" : "Select";
+  drawLibrary();
 }
-$("#libSearch").oninput = filterLibrary;
+$("#libSelect").onclick = () => setSelecting(!lib.selecting);
+$("#libAll").onclick = () => { const shown = arrange(lib.all, libView()); const all = shown.every((p) => lib.picked.has(p.id)); for (const p of shown) all ? lib.picked.delete(p.id) : lib.picked.add(p.id); drawLibrary(); };
+async function bulk(action) {
+  const ids = [...lib.picked], n = ids.length;
+  if (action === "delete" && !confirm(`Delete ${n} model${n > 1 ? "s" : ""} and all their versions? This can't be undone. Archive keeps them instead.`)) return;
+  await api("projects/bulk", "POST", { ids, action });
+  if (action !== "restore" && ids.includes(state.project?.id)) { state.project = null; await showVersion(null); }
+  toast(`${action === "delete" ? "Deleted" : action === "archive" ? "Archived" : "Restored"} ${n} model${n > 1 ? "s" : ""}${action === "archive" ? ". Find them under Archived" : ""}`);
+  setSelecting(false);
+  await loadLibrary();
+}
+$("#libArchive").onclick = guard(() => bulk(libView().kind === "archived" ? "restore" : "archive"));
+$("#libDelete").onclick = guard(() => bulk("delete"));
 async function deleteProject(p) {
   if (!confirm(`Delete "${p.name}" and all its versions?`)) return;
   await api(`projects/${p.id}`, "DELETE");
@@ -264,7 +296,8 @@ async function showVersion(v) {
   })));
   $("#undoBtn").disabled = !v.undo;
   $("#summary").textContent = v.summary || v.prompt || "";
-  showChecks(v.checks);
+  // The color-change guess assumes one plate; with one plate per color Bambu's own numbers below say it.
+  showChecks(v.layout === "plates" ? v.checks.filter((c) => !/color changes/.test(c.text)) : v.checks);
   // One dot per filament color, with the parts that use it.
   const byColor = new Map();
   for (const p of v.parts) byColor.set(p.color.toLowerCase(), [...(byColor.get(p.color.toLowerCase()) || []), p.name]);
@@ -283,7 +316,30 @@ async function showVersion(v) {
   $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
   showAdjust(v, parts);
   showDims(parts);
+  showLayout(v, parts);
 }
+/** Separate pieces (parts whose boxes don't touch), as the 3MF groups them. */
+function pieceCount(parts) {
+  const box = parts.map((p) => { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.positions.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], p.positions[i]); hi[k] = Math.max(hi[k], p.positions[i]); } return [lo, hi]; });
+  const g = parts.map((_, i) => i), root = (i) => (g[i] === i ? i : (g[i] = root(g[i])));
+  for (let a = 0; a < box.length; a++) for (let b = a + 1; b < box.length; b++) if ([0, 1, 2].every((k) => box[a][0][k] <= box[b][1][k] + 0.3 && box[b][0][k] <= box[a][1][k] + 0.3)) g[root(a)] = root(b);
+  return new Set(g.map(root)).size;
+}
+function showLayout(v, parts) {
+  const n = v.pieces ?? pieceCount(parts), layout = v.layout || "together";
+  $("#layoutBox").hidden = n < 2;
+  $("#layoutNote").textContent = `${n} separate pieces. With one plate per color, pieces of the same color print together and nothing changes color between them.`;
+  for (const b of $("#layoutBox").querySelectorAll("[data-layout]")) b.classList.toggle("on", b.dataset.layout === layout);
+}
+for (const b of document.querySelectorAll("#layoutBox [data-layout]")) b.onclick = guard(async () => {
+  const v = state.version;
+  if ((v.layout || "together") === b.dataset.layout) return;
+  const meta = await api(`projects/${state.project.id}/v/${v.n}/layout`, "PUT", { layout: b.dataset.layout });
+  Object.assign(v, { layout: meta.layout });
+  showChecks(v.layout === "plates" ? v.checks.filter((c) => !/color changes/.test(c.text)) : v.checks);
+  for (const x of $("#layoutBox").querySelectorAll("[data-layout]")) x.classList.toggle("on", x.dataset.layout === meta.layout);
+  await slice(v, true); // new plates, new numbers
+});
 /** The model's size in the corner of the 3D view, as the printer will make it. */
 function showDims(parts) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -421,7 +477,7 @@ $("#createForm").onsubmit = guard(async (event) => {
   const kind = state.kind, job = { name: $("#name").value };
   if (kind === "design") {
     if (!$("#prompt").value.trim() && !state.pics.length) throw new Error("Describe it or add a picture");
-    Object.assign(job, { mode: "cad", prompt: $("#prompt").value, model: $("#model").value, selfCheck: $("#selfCheck").checked,
+    Object.assign(job, { mode: "cad", prompt: $("#prompt").value, model: $("#model").value, selfCheck: $("#selfCheck").checked, glue: $("#glue").checked,
       images: await Promise.all(state.pics.map((p) => asImage(p.file))) });
   }
   if (kind === "art") {
@@ -521,7 +577,7 @@ function showPrint(s) {
   const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
   $("#sliceBtn").textContent = s?.seconds ? "Slice again" : "Check print time";
   if (!s?.seconds) { $("#printInfo").textContent = "Print time, color changes and filament come from Bambu Studio's own slicer."; return; }
-  const color = s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : "";
+  const color = (s.plates > 1 ? ` · ${s.plates} plates` : "") + (s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : " · no color changes");
   $("#printInfo").replaceChildren(el("b", { textContent: `${hm(s.seconds)}` }), `${color} · ${s.grams.toFixed(0)} g filament (${s.modelGrams.toFixed(1)} g in the model)`,
     ...(s.warnings?.length ? [el("br"), el("span", { className: "warn", textContent: s.warnings.join("; ") })] : []));
 }

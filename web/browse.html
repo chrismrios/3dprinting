@@ -17,6 +17,9 @@ body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); colo
 header { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:12px 14px; padding-top:max(12px, env(safe-area-inset-top)); background:var(--panel); border-bottom:1px solid var(--line); }
 header h1 { font-size:18px; margin:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 header a, header button { color:var(--accent); background:none; border:0; font:inherit; font-weight:600; text-decoration:none; padding:4px; }
+#bar { display:flex; gap:6px; padding:10px 10px 0; }
+#bar input, #bar select { font:inherit; font-size:14px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:inherit; min-width:0; }
+#bar input { flex:1.4; } #bar select { flex:1; }
 #grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; padding:10px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
 .card .thumb { aspect-ratio:1; width:100%; display:block; object-fit:contain; background:#eef0f3; }
@@ -39,7 +42,10 @@ header a, header button { color:var(--accent); background:none; border:0; font:i
 </head>
 <body>
 <header><button id="back" hidden>‹ Back</button><h1 id="title">Models</h1><a href="/" id="full">Full app</a></header>
-<main id="list"><div id="grid"></div><p id="empty" hidden>No models yet. Make one in the full app.</p></main>
+<main id="list">
+  <div id="bar"><input id="q" type="search" placeholder="Search"><select id="kind"></select><select id="sort"></select></div>
+  <div id="grid"></div><p id="empty" hidden>No models yet. Make one in the full app.</p>
+</main>
 <main id="detail" hidden>
   <div id="viewer"></div>
   <section>

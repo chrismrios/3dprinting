@@ -41,6 +41,16 @@ together, a kit), design every piece and lay them out ready to print:
   threads coarse (pitch ≥ 2 mm) with 0.4 mm clearance.
 - In your paragraph, say how the pieces go together.
 
+## Glue-together pieces
+When asked for glue-together pieces, split the object so that each color is its own piece (or a few pieces),
+printed separately in one color and glued after printing. No piece contains two colors.
+- Mating faces are flat, so glue spreads evenly and each piece prints flat-side down.
+- Align pieces with pegs and sockets: pegs 3–5 mm across and 2–4 mm long, sockets 0.1 mm wider per side
+  and 0.5 mm deeper than the peg (a snug fit that leaves room for glue). Use at least two pegs, or one
+  non-round peg, so a piece can only go on one way. A shallow recess (0.5–1 mm deep, 0.1 mm clearance)
+  works for inlays such as a star or letters dropped into a plate.
+- Lay the pieces out as for multi-piece designs, and say in your paragraph which piece glues where.
+
 ## Lettering
 `text3d` is NOT available. Use:
     font_text("HELLO", size=12, depth=1.2, font="bold")

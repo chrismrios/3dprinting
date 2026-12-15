@@ -135,9 +135,11 @@ function save(job, result, kind, extra = {}) {
 
 async function design(job, emit, signal) {
   if (!job.prompt?.trim() && !job.images?.length) throw new Error("describe the model or attach a picture");
-  const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`].join("\n\n");
+  const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`,
+    job.glue && "Make it as glue-together pieces: each color its own piece, printed separately and glued after (see Glue-together pieces)."].filter(Boolean).join("\n\n");
   const result = await cadLoop({ base, images: job.images || [], model: job.model, reviews: job.selfCheck ? REVIEW_ROUNDS : 0, emit, signal });
   const v = save(job, result, "design");
+  if (job.glue) store.setLayout(v.projectId, v.n, "plates"); // glued pieces print one plate per color
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 

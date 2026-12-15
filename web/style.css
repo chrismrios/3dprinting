@@ -12,7 +12,11 @@ aside { background:var(--panel); padding:12px; overflow:auto; border-right:1px s
 #stage { position:relative; min-width:0; }
 #viewer { position:absolute; inset:0; }
 #dims { position:absolute; left:12px; top:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12px; color:var(--muted); }
-#libSearch { margin:0 0 6px; }
+#libSearch { margin:0 0 4px; }
+.libBar { margin:0 0 6px; } .libBar select { margin:0; flex:1; min-width:0; } .libBar button { font-size:12px; padding:5px 8px; }
+#library li.picked { background:color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+#library .pick { width:auto; margin:0; flex:none; pointer-events:none; }
+.danger { color:#d93025; }
 #empty { position:absolute; inset:40% 20px auto; text-align:center; color:var(--muted); pointer-events:none; }
 #progress { position:absolute; left:12px; right:12px; bottom:12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; }
 #progress .row { margin:0; }

@@ -514,3 +514,39 @@ test("quick adjust rebuilds raised art from its source, free, and undo goes back
   await fetch(`${base}/api/projects/${made.projectId}/v/${made.n}/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   assert.equal(await width(), 40);
 });
+
+test("one plate per color: same-color pieces share a plate, each plate holds one color", async () => {
+  const { parts } = await runScript(`body = box(30, 30, 10, z0=0) | color(0.5,0.5,0.5)
+ear_l = box(8, 8, 4, z0=0) | move(50, 0, 0) | color(1,0.45,0)
+ear_r = box(8, 8, 4, z0=0) | move(70, 0, 0) | color(1,0.45,0)
+nose = box(6, 6, 3, z0=0) | move(90, 0, 0) | color(0,0,0)`);
+  const cfg = strFromU8(unzipSync(write3MF(parts, "Kit", { platePerPiece: true }))["Metadata/model_settings.config"]);
+  const plates = [...cfg.matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map((m) => [...m[1].matchAll(/object_id" value="(\d+)/g)].length);
+  assert.deepEqual(plates.sort(), [1, 1, 2]);
+  const together = strFromU8(unzipSync(write3MF(parts, "Kit"))["Metadata/model_settings.config"]);
+  assert.equal([...together.matchAll(/<plate>/g)].length, 1);
+});
+
+test("library: archive keeps a model out of the gallery, bulk delete removes several", async (t) => {
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const send = (path, method, body) => fetch(base + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const ids = [];
+  for (const name of ["A", "B", "C"]) {
+    const { id } = await (await send("/api/jobs", "POST", { mode: "script", script: "a = box(10,10,2,z0=0)", name })).json();
+    const done = JSON.parse((await (await fetch(`${base}/api/jobs/${id}`)).text()).trim().split("\n\n").at(-1).slice(6));
+    ids.push(done.projectId);
+  }
+  assert.equal((await send("/api/projects/bulk", "POST", { ids: [ids[0]], action: "archive" })).status, 200);
+  let list = await (await fetch(base + "/api/projects")).json();
+  assert.equal(list.find((p) => p.id === ids[0]).archived, true);
+  await send("/api/projects/bulk", "POST", { ids: [ids[0]], action: "restore" });
+  list = await (await fetch(base + "/api/projects")).json();
+  assert.equal(list.find((p) => p.id === ids[0]).archived, undefined);
+  await send("/api/projects/bulk", "POST", { ids: ids.slice(1), action: "delete" });
+  list = await (await fetch(base + "/api/projects")).json();
+  assert.ok(!list.some((p) => ids.slice(1).includes(p.id)));
+  assert.equal((await send("/api/projects/bulk", "POST", { ids: ["../x"], action: "delete" })).status, 400);
+});

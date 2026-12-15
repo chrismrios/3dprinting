@@ -1,6 +1,7 @@
 // Phone-friendly model browser: gallery, 3D view, versions, rating.
 import { createViewer } from "./viewer.js";
 import { thumbImage } from "./thumbs.js";
+import { arrange, bindControls } from "./gallery.js";
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -10,15 +11,21 @@ const api = async (path, method = "GET", body) => {
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 };
-let viewer, project, version;
+let viewer, project, version, all = [];
+const view = bindControls({ search: $("#q"), kind: $("#kind"), sort: $("#sort") }, () => drawGrid(), "gallery");
 
 async function showList() {
   $("#list").hidden = false;
   $("#detail").hidden = true;
   $("#back").hidden = true;
   $("#title").textContent = "Models";
-  const list = await api("projects");
+  all = await api("projects");
+  drawGrid();
+}
+function drawGrid() {
+  const list = arrange(all, view());
   $("#empty").hidden = list.length > 0;
+  $("#empty").textContent = all.length ? "No models match." : "No models yet. Make one in the full app.";
   $("#grid").replaceChildren(...list.map((p) => {
     const img = thumbImage(p);
     return el("a", { className: "card", href: `#${p.id}` }, img, el("div", {},

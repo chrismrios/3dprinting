@@ -90,8 +90,9 @@ async function api(req, res, path) {
   if (a === "settings" && m === "PUT") return send(res, 200, { ...store.saveSettings(await body(req)), engines: ENGINES });
   if (a === "projects") {
     if (!id && m === "GET") return send(res, 200, store.listProjects());
+    if (id === "bulk" && m === "POST") { const { ids, action } = await body(req); return send(res, 200, store.bulkProjects(ids, action)); }
     if (id && !b && m === "GET") return send(res, 200, store.getProject(id));
-    if (id && !b && m === "PUT") return send(res, 200, store.renameProject(id, (await body(req)).name));
+    if (id && !b && m === "PUT") return send(res, 200, store.updateProject(id, await body(req)));
     if (id && !b && m === "DELETE") return store.deleteProject(id), send(res, 200, {});
     if (b === "chat" && m === "GET") return send(res, 200, store.chat(id));
     if (b === "v" && n) {
@@ -101,6 +102,7 @@ async function api(req, res, path) {
       if (c === "undo" && m === "POST") return send(res, 200, store.undoVersion(id, n));
       if (c === "copy" && m === "POST") return send(res, 200, store.copyVersion(id, n));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
+      if (c === "layout" && m === "PUT") return send(res, 200, store.setLayout(id, n, (await body(req)).layout));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
       if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});
       if (c === "send" && m === "POST") return await sendToBambuConnect(id, n), send(res, 200, {});
