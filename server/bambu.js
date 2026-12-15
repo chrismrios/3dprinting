@@ -6,9 +6,16 @@ import { join, dirname } from "node:path";
 import * as store from "./store.js";
 
 let busy = null; // one slice at a time: Bambu Studio takes a lot of memory
+const pending = new Map(); // a version already being sliced is not sliced twice (the page asks on its own when a model opens)
 
 /** Slices a version with Bambu Studio and keeps the result (slice.json) and the sliced file next to it. */
-export async function sliceVersion(id, n) {
+export function sliceVersion(id, n) {
+  const key = `${id}/${n}`;
+  if (!pending.has(key)) pending.set(key, slice(id, n).finally(() => pending.delete(key)));
+  return pending.get(key);
+}
+
+async function slice(id, n) {
   const model = store.versionFile(id, n, "model.3mf");
   if (!model) throw new Error("no 3MF for that version");
   const { bambuPath } = store.getSettings();

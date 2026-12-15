@@ -249,7 +249,8 @@ async function showVersion(v) {
   if (!v) return viewer.show([]);
   const kind = state.project.kind;
   showPrint(null);
-  api(`projects/${state.project.id}/v/${v.n}/slice`).then((s) => { if (state.version === v) showPrint(s); }).catch(() => {});
+  // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
+  api(`projects/${state.project.id}/v/${v.n}/slice`).then((s) => { if (state.version !== v) return; if (s?.seconds) showPrint(s); else if (state.settings?.bambuPath) slice(v, true); }).catch(() => {});
   $("#title").textContent = `${KIND_ICON[kind] || ""} ${state.project.name}`;
   $("#versions").replaceChildren(...state.project.versions.map((x) => el("button", {
     textContent: `v${x.n}${x.rating ? " ★" + x.rating : ""}${x.printResult === "good" ? " ✓" : x.printResult === "failed" ? " ✗" : ""}`,
@@ -446,17 +447,21 @@ $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
 /** Bambu Studio's own numbers for this version, once it has been sliced. */
 function showPrint(s) {
   const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
+  $("#sliceBtn").textContent = s?.seconds ? "Slice again" : "Check print time";
   if (!s?.seconds) { $("#printInfo").textContent = "Print time, color changes and filament come from Bambu Studio's own slicer."; return; }
   const color = s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : "";
   $("#printInfo").replaceChildren(el("b", { textContent: `${hm(s.seconds)}` }), `${color} · ${s.grams.toFixed(0)} g filament (${s.modelGrams.toFixed(1)} g in the model)`,
     ...(s.warnings?.length ? [el("br"), el("span", { className: "warn", textContent: s.warnings.join("; ") })] : []));
 }
-$("#sliceBtn").onclick = guard(async () => {
-  const v = state.version, btn = $("#sliceBtn");
+async function slice(v, quiet = false) {
+  const btn = $("#sliceBtn"), id = state.project.id;
   btn.disabled = true; btn.textContent = "Slicing in Bambu Studio…";
-  try { const s = await api(`projects/${state.project.id}/v/${v.n}/slice`, "POST", {}); if (state.version === v) showPrint(s); }
-  finally { btn.disabled = false; btn.textContent = "Check print time"; }
-});
+  if (state.version === v) $("#printInfo").textContent = "Getting print time and filament from Bambu Studio…";
+  try { const s = await api(`projects/${id}/v/${v.n}/slice`, "POST", {}); if (state.version === v) showPrint(s); }
+  catch (e) { if (state.version === v) showPrint(null); if (!quiet) throw e; }
+  finally { if (state.version === v) { btn.disabled = false; btn.textContent = "Slice again"; } }
+}
+$("#sliceBtn").onclick = guard(() => slice(state.version));
 $("#sendBtn2").onclick = guard(async () => {
   if (!state.settings?.bambuConnect) throw new Error("Install Bambu Connect on the PC first (bambulab.com/en/download/bambu-connect). It is Bambu's own way for other apps to send prints");
   const btn = $("#sendBtn2");

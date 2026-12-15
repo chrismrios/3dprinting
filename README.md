@@ -21,7 +21,8 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
    For a Design, it writes the prompt for Claude here instead.
 2. **Generate**, then look at the model in 3D.
 3. **Chat** with Claude to change it. **Undo** and **Save a copy** keep earlier versions.
-4. **Check print time.** Bambu Studio slices it here: time, color changes, and filament used.
+4. **Print time and filament** appear by themselves: Bambu Studio slices each new model in the background
+   (a few seconds) and shows time, color changes, and filament used.
 5. **Open in Bambu Studio**, or **Send to printer** through Bambu Connect.
 6. Rate the result and add print notes. Later designs learn from them.
 
