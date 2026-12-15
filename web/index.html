@@ -31,8 +31,8 @@
 
       <details id="builder"><summary>✨ Prompt builder <span class="muted" id="bWhat"></span></summary>
         <textarea id="bIdea" rows="2"></textarea>
-        <div class="row"><label><span id="bSizeLabel">Size (mm)</span><input id="bSize" type="number" value="60" min="10" max="250"></label>
-          <label>Colors<select id="bColors"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label></div>
+        <div class="row"><label><span id="bSizeLabel">Size (mm)</span><input id="bSize" type="number" min="10" max="250" placeholder="Auto"></label>
+          <label>Colors<select id="bColors"><option value="">Auto</option><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label></div>
         <label data-for="art">Use<select id="bUse"><option>Keychain</option><option>Fridge magnet</option><option>Coin or token</option><option>Badge or patch</option><option>Coaster</option><option>Sign or plaque</option></select></label>
         <button type="button" id="bGo" class="wide">Build prompt</button>
         <div id="bOut"></div>

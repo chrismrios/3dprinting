@@ -61,9 +61,9 @@ const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
 
 // ---------- kinds ----------
 const BUILDER = {
-  design: { what: "— describe it, get a full prompt for Claude", idea: "What is it and what is it for? e.g. a stand for my Switch controller", size: "Rough size (mm)", sizeVal: 120 },
-  art: { what: "— a Gemini prompt for a picture that prints well small", idea: "What should the picture show? e.g. our book club logo, a horned warrior, mountains", size: "Width (mm)", sizeVal: 50 },
-  sculpt: { what: "— 3 Gemini prompts: front, side and back of one figure", idea: "What figure? e.g. a cartoon corgi sitting, orange and white", size: "Height (mm)", sizeVal: 80 },
+  design: { what: "— describe it, get a full prompt for Claude", idea: "What is it and what is it for? e.g. a stand for my Switch controller", size: "Size (mm)", sizeVal: "", colors: "" },
+  art: { what: "— a Gemini prompt for a picture that prints well small", idea: "What should the picture show? e.g. our book club logo, a horned warrior, mountains", size: "Width (mm)", sizeVal: 50, colors: "3" },
+  sculpt: { what: "— 3 Gemini prompts: front, side and back of one figure", idea: "What figure? e.g. a cartoon corgi sitting, orange and white", size: "Height (mm)", sizeVal: 80, colors: "3" },
 };
 function setBuilder(kind) {
   const b = BUILDER[kind];
@@ -71,6 +71,7 @@ function setBuilder(kind) {
   $("#bIdea").placeholder = b.idea;
   $("#bSizeLabel").textContent = b.size;
   $("#bSize").value = b.sizeVal;
+  $("#bColors").value = b.colors; // Auto for designs: Claude picks what the idea needs
   $("#bOut").replaceChildren();
 }
 function copyBlock(title, text) {

@@ -12,7 +12,8 @@ One short paragraph saying what you made and any assumption, then exactly one fe
 - Each named variable (not starting with `_`) is a separate printed part with one color.
   Prefix every helper or cutter with `_`. Never leave a construction part visible.
 - Give every part a color with `| color(r,g,b)` (0..1). Choose the colors the object should really
-  have, or the ones asked for; the user picks matching filament later. At most 4 different colors.
+  have, or the ones asked for; the user picks matching filament later. At most 4 different colors, and only as
+  many as the object needs: a functional part is often best in one color.
   Same-colored features may stay separate named parts (eye_l, eye_r, nose); they share a filament.
   Use add() only for solids you want blended into one surface, and follow a blend with remesh().
   Booleans between small curved shapes often leave non-manifold gaps, so avoid unnecessary ones.
