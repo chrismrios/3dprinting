@@ -48,8 +48,31 @@ function projectSettings(colors, supports) {
   }, null, 1);
 }
 
+/**
+ * Parts whose boxes touch belong to one printed piece. Pieces laid apart (a box and its lid) become separate
+ * objects, so Bambu Studio can arrange, rotate or reprint each one on its own.
+ */
+function pieces(parts) {
+  const box = parts.map((p) => {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < p.positions.length; i++) { const k = i % 3; min[k] = Math.min(min[k], p.positions[i]); max[k] = Math.max(max[k], p.positions[i]); }
+    return { min, max };
+  });
+  const group = parts.map((_, i) => i);
+  const root = (i) => (group[i] === i ? i : (group[i] = root(group[i])));
+  const eps = 0.3;
+  for (let a = 0; a < parts.length; a++)
+    for (let b = a + 1; b < parts.length; b++)
+      if ([0, 1, 2].every((k) => box[a].min[k] <= box[b].max[k] + eps && box[b].min[k] <= box[a].max[k] + eps)) group[root(a)] = root(b);
+  const out = new Map();
+  parts.forEach((_, i) => { const g = root(i); if (!out.has(g)) out.set(g, []); out.get(g).push(i); });
+  return { groups: [...out.values()], size: box.map((b) => (b.max[0] - b.min[0]) * (b.max[1] - b.min[1]) * (b.max[2] - b.min[2])) };
+}
+
 export function write3MF(parts, name = "model") {
-  const assembly = parts.length + 1;
+  const { groups, size } = pieces(parts);
+  // A piece is named after its biggest part ("lid", not "lid + star").
+  const label = (g) => (groups.length === 1 ? name : parts[g.reduce((a, b) => (size[b] > size[a] ? b : a))].name);
   const colors = [];
   for (const p of parts) {
     colors[p.slot - 1] = p.color.toUpperCase();
@@ -61,15 +84,15 @@ export function write3MF(parts, name = "model") {
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">
 <metadata name="Application">BambuStudio-02.06.00.51</metadata>
 <metadata name="BambuStudio:3mfVersion">1</metadata>
-<resources>${objects.join("")}<object id="${assembly}" name="${esc(name)}" type="model"><components>${parts.map((_, i) => `<component objectid="${i + 1}"/>`).join("")}</components></object></resources>
-<build><item objectid="${assembly}" transform="1 0 0 0 1 0 0 0 1 ${BED.x / 2} ${BED.y / 2} 0"/></build>
+<resources>${objects.join("")}${groups.map((g, k) => `<object id="${parts.length + 1 + k}" name="${esc(label(g))}" type="model"><components>${g.map((i) => `<component objectid="${i + 1}"/>`).join("")}</components></object>`).join("")}</resources>
+<build>${groups.map((_, k) => `<item objectid="${parts.length + 1 + k}" transform="1 0 0 0 1 0 0 0 1 ${BED.x / 2} ${BED.y / 2} 0"/>`).join("")}</build>
 </model>`;
   const settings = `<?xml version="1.0" encoding="UTF-8"?>
-<config><object id="${assembly}">
-<metadata key="name" value="${esc(name)}"/>
-<metadata key="extruder" value="${parts[0].slot}"/>
-${parts.map((p, i) => `<part id="${i + 1}" subtype="normal_part"><metadata key="name" value="${esc(p.name)}"/><metadata key="extruder" value="${p.slot}"/></part>`).join("\n")}
-</object></config>`;
+<config>${groups.map((g, k) => `<object id="${parts.length + 1 + k}">
+<metadata key="name" value="${esc(label(g))}"/>
+<metadata key="extruder" value="${parts[g[0]].slot}"/>
+${g.map((i) => `<part id="${i + 1}" subtype="normal_part"><metadata key="name" value="${esc(parts[i].name)}"/><metadata key="extruder" value="${parts[i].slot}"/></part>`).join("\n")}
+</object>`).join("\n")}</config>`;
   return Buffer.from(zipSync({
     "[Content_Types].xml": strToU8('<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
     "_rels/.rels": strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),

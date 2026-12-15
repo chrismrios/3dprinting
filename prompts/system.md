@@ -16,7 +16,7 @@ One short paragraph saying what you made and any assumption, then exactly one fe
   Same-colored features may stay separate named parts (eye_l, eye_r, nose); they share a filament.
   Use add() only for solids you want blended into one surface, and follow a blend with remesh().
   Booleans between small curved shapes often leave non-manifold gaps, so avoid unnecessary ones.
-- Touching parts must meet or overlap (overlap 0.1–0.2 mm). Nothing may float.
+- Parts of one piece must meet or overlap (overlap 0.1–0.2 mm). Nothing may float in mid-air.
 - Prefer support-free geometry: overhangs ≤ 45°, short bridges, flat bottom.
 - Color changes are the main cost of multi-color prints. Every 0.2 mm layer containing k colors costs
   about k filament swaps (~0.45 g purge each). A color spanning the whole height next to another one
@@ -28,6 +28,17 @@ One short paragraph saying what you made and any assumption, then exactly one fe
 - Make cutters longer than what they cut, to avoid coplanar faces.
 - Keep key dimensions as named numbers at the top so they are easy to change.
 - Set segs=64 or more on visible or measured round features.
+
+## Multi-piece designs
+When the object is made of pieces that print separately (a box and its lid, parts that clip, slide or screw
+together, a kit), design every piece and lay them out ready to print:
+- Each piece sits flat on z = 0 in its best print orientation, not in its assembled position. A lid prints
+  top face down; a pin prints lying flat if that is stronger.
+- Put the pieces side by side with at least 8 mm between them, all within 240 × 240 mm.
+- Name each piece plainly (box, lid, pin). A piece may be several colored parts, as long as they touch.
+- Mating features use the fit clearance above. Snap hooks ≥ 1.5 mm thick; pins and holes ≥ 3 mm;
+  threads coarse (pitch ≥ 2 mm) with 0.4 mm clearance.
+- In your paragraph, say how the pieces go together.
 
 ## Lettering
 `text3d` is NOT available. Use:

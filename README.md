@@ -11,7 +11,7 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 ## Three ways to make a model
 | Type | Good for | How it works | Cost |
 |---|---|---|---|
-| **Design** | stands, holders, boxes, signs | Claude writes CAD from your description and checks the render | Claude plan usage |
+| **Design** | stands, holders, boxes with lids, multi-piece kits | Claude writes CAD from your description and checks the render | Claude plan usage |
 | **Picture → raised art** | badges, magnets, keychains, coasters | traces a picture into raised color areas | free |
 | **Sculpted figure** | animals, characters | fal.ai turns 1–4 photos into a solid figure, colored to match them | $0.02–$2.00 per model |
 

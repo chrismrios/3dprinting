@@ -482,3 +482,13 @@ test("sculpt color: up to 4 colors, matched to the photos' own colors", async ()
   assert.ok(r.checks.some((c) => /matched to your photos/.test(c.text)));
   assert.ok(r.checks.some((c) => /^Watertight/.test(c.text)));
 });
+
+test("pieces laid apart become separate objects in the 3MF; touching parts stay one piece", async () => {
+  const { parts } = await runScript(`box = box(20, 20, 20, z0=0) | color(0.5,0.5,0.5)
+lid = box(20, 20, 4, z0=0) | move(40, 0, 0) | color(1,0.45,0)
+knob = cylinder(r=3, h=3, z0=3.9) | move(40, 0, 0) | color(1,0.45,0)`);
+  const model = strFromU8(unzipSync(write3MF(parts, "Box with lid"))["3D/3dmodel.model"]);
+  const names = [...model.matchAll(/name="([^"]+)" type="model"><components>/g)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ["box", "lid"]);
+  assert.equal([...model.matchAll(/<item /g)].length, 2);
+});
