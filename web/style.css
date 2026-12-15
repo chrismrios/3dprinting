@@ -13,7 +13,13 @@ aside { background:var(--panel); padding:12px; overflow:auto; border-right:1px s
 #viewer { position:absolute; inset:0; }
 #empty { position:absolute; inset:40% 20px auto; text-align:center; color:var(--muted); pointer-events:none; }
 #progress { position:absolute; left:12px; right:12px; bottom:12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; }
-#progress button { float:right; }
+#progress .row { margin:0; }
+#steps { margin:6px 0 0; padding:0; list-style:none; font-size:12px; color:var(--muted); max-height:72px; overflow:auto; }
+#steps li::before { content:"✓ "; color:var(--accent); }
+#working { margin:4px 0 0; }
+#working summary { font-weight:normal; margin:2px 0; }
+.spinner { width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 0.8s linear infinite; flex:none; }
+@keyframes spin { to { transform:rotate(360deg); } }
 #stream { max-height:120px; overflow:auto; white-space:pre-wrap; color:var(--muted); margin:6px 0 0; font-size:12px; }
 input, textarea, select, button { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
 input, textarea, select { width:100%; margin-top:3px; background:var(--bg); }
@@ -49,7 +55,14 @@ ul { list-style:none; padding:0; margin:0; }
 #stars button { border:0; background:none; font-size:24px; padding:0 2px; color:#e0a100; }
 dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; width:420px; }
 #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--panel); padding:9px 14px; border-radius:8px; max-width:80vw; z-index:5; }
-@media (max-width: 1000px) { body { height:auto; } main { grid-template-columns:1fr; } #stage { height:60vh; order:-1; } }
+@media (max-width: 1000px) {
+  body { height:auto; } main { grid-template-columns:1fr; }
+  /* phone: the model, then its details, then the form and library */
+  #stage { height:55vh; order:-2; } #right { order:-1; border-left:0; border-bottom:1px solid var(--line); }
+  aside { overflow:visible; }
+  header .muted:not(a) { display:none; }
+  body.viewing #createForm { display:none; }
+}
 /* creation kinds */
 #kinds { display:grid; gap:6px; margin:8px 0; }
 .kind { text-align:left; padding:8px 10px; display:block; width:100%; }

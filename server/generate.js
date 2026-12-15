@@ -62,7 +62,7 @@ async function cadLoop({ base, images, model, reviews, answerOk, emit, signal })
   };
 
   for (let turn = 1; turn <= MAX_ATTEMPTS + reviews; turn++) {
-    emit({ type: "status", text: best ? `Claude is reviewing the render (round ${reviews - reviewsLeft} of ${reviews})…` : turn === 1 ? "Claude is thinking…" : `Claude is fixing the script (attempt ${turn})…` });
+    emit({ type: "status", text: best ? `Claude is checking the 3D render and improving it (round ${reviews - reviewsLeft} of ${reviews})…` : turn === 1 ? "Claude is designing it…" : `Claude is fixing a problem in the design (try ${turn})…` });
     let reply;
     try {
       reply = await askClaude({ system, prompt, images: shots, model, signal, onText: (t) => emit({ type: "token", text: t }) });
@@ -78,19 +78,19 @@ async function cadLoop({ base, images, model, reviews, answerOk, emit, signal })
       prompt = `${base}\n\nYour last reply had no \`\`\`sculta block. Reply with the script.`;
       continue;
     }
-    emit({ type: "status", text: "Building the geometry…" });
+    emit({ type: "status", text: "Building the 3D model…" });
     let built;
     try {
       built = await runScript(script);
     } catch (err) {
       const error = err.message.slice(0, 1500);
       if (best) {
-        emit({ type: "status", text: "The revision did not build; asking Claude to repair it…" });
+        emit({ type: "status", text: "That change did not build; Claude is repairing it…" });
         if (reviewsLeft <= 0) break;
         review(`Your revised script failed to build with: ${error}\nRepair that revision, or reply APPROVED to keep the current one.`);
         continue;
       }
-      emit({ type: "status", text: `Script error, asking Claude to fix it: ${error.slice(0, 200)}` });
+      emit({ type: "status", text: "The design had an error; Claude is fixing it…", detail: error.slice(0, 200) });
       if (/invariant violation/.test(err.message)) flawed = { script, summary: prose(reply) };
       prompt = `${base}\n\nThis script failed:\n\`\`\`sculta\n${script}\n\`\`\`\nError: ${error}\nFix it and return the full script.`;
       if (turn >= MAX_ATTEMPTS) break;

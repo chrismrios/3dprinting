@@ -235,12 +235,14 @@ async function openProject(id, n) {
   const v = state.project.versions.find((x) => x.n === n) || state.project.versions.at(-1);
   await showVersion(v);
   await loadLibrary();
+  if (phone()) scrollTo({ top: 0, behavior: "smooth" });
 }
 const url = (file) => `/api/projects/${state.project.id}/v/${state.version.n}/${file}?t=${encodeURIComponent(state.version.updated || state.version.created)}`;
 const showChecks = (checks) => $("#checks").replaceChildren(...checks.map((c) => el("li", { className: c.level, textContent: c.text })));
 
 async function showVersion(v) {
   state.version = v;
+  document.body.classList.toggle("viewing", !!v); // phone: the create form folds away while a model is open
   $("#right").hidden = !v;
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
@@ -288,13 +290,31 @@ async function rate(change) {
 }
 
 // ---------- jobs ----------
+const phone = () => matchMedia("(max-width: 1000px)").matches;
+let ticker;
 function setBusy(busy) {
   for (const id of ["#createBtn", "#sendBtn", "#runBtn"]) $(id).disabled = busy;
   $("#progress").hidden = !busy;
+  clearInterval(ticker);
+  if (busy) {
+    const start = Date.now();
+    const tick = () => { const s = Math.round((Date.now() - start) / 1000); $("#elapsed").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick(); ticker = setInterval(tick, 1000);
+    if (phone()) scrollTo({ top: 0, behavior: "smooth" }); // the progress and the model appear at the top
+  }
+}
+/** Each new status becomes the current step; earlier ones are ticked off below it. */
+function setStatus(text) {
+  const now = $("#status").textContent;
+  if (text === now) return;
+  if (now && now !== "Starting…") $("#steps").append(el("li", { textContent: now.replace(/…$/, "") }));
+  $("#status").textContent = text;
 }
 async function run(job) {
   setBusy(true);
   $("#stream").textContent = "";
+  $("#steps").replaceChildren();
+  $("#working").open = false;
   $("#status").textContent = "Starting…";
   try {
     const { id } = await api("jobs", "POST", job);
@@ -304,7 +324,7 @@ async function run(job) {
       const stop = (fn, x) => { source.close(); fn(x); };
       source.onmessage = (m) => {
         const e = JSON.parse(m.data);
-        if (e.type === "status") $("#status").textContent = e.text;
+        if (e.type === "status") setStatus(e.text);
         if (e.type === "token") { const s = $("#stream"); s.textContent = (s.textContent + e.text).slice(-4000); s.scrollTop = s.scrollHeight; }
         if (e.type === "preview") { viewer.show(e.parts); $("#empty").hidden = true; }
         if (e.type === "error") stop(reject, new Error(e.text));
@@ -318,6 +338,11 @@ async function run(job) {
   }
 }
 
+/** A file name as a model name, unless it is a camera or app name (IMG_1234, a long code, Gemini_Generated_Image…). */
+const niceName = (fileName, fallback) => {
+  const n = fileName.replace(/\.\w+$/, "").replace(/_+/g, " ").trim();
+  return !n || /^(img|pxl|dsc|photo|image|screenshot|gemini generated image)\b|^[0-9a-f]{8}-|^[\w-]{20,}$/i.test(n) ? fallback : n;
+};
 $("#createForm").onsubmit = guard(async (event) => {
   event.preventDefault();
   const kind = state.kind, job = { name: $("#name").value };
@@ -340,7 +365,7 @@ $("#createForm").onsubmit = guard(async (event) => {
         magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), holeDia: v("#holeDia"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
       },
     });
-    job.name ||= file.name.replace(/\.\w+$/, "");
+    job.name ||= niceName(file.name, `Raised art ${$("#widthMm").value} mm`);
   }
   if (kind === "sculpt") {
     const engine = $("#engine").value;
@@ -351,10 +376,10 @@ $("#createForm").onsubmit = guard(async (event) => {
       const f = $("#modelFile").files[0];
       if (!f) throw new Error("Choose the model file");
       sculpt.file = { name: f.name, data: base64(new Uint8Array(await f.arrayBuffer())) };
-      job.name ||= f.name.replace(/\.\w+$/, "");
+      job.name ||= niceName(f.name, `Figure ${$("#heightMm").value} mm`);
     } else if (!state.pics.length) throw new Error("Add at least one photo");
     Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map(async (p) => ({ ...(await asImage(p.file, 1024)), ...(p.view && { view: p.view }) }))) });
-    job.name ||= state.pics[0]?.file.name.replace(/\.\w+$/, "") || "Figure";
+    job.name ||= niceName(state.pics[0]?.file.name || "", `Figure ${$("#heightMm").value} mm`);
   }
   const done = await run(job).finally(loadSpending);
   await openProject(done.projectId, done.n);
@@ -412,6 +437,7 @@ $("#newBtn").onclick = guard(async () => {
   await loadLibrary();
   await loadSettings();
   setKind(state.kind);
+  if (phone()) $("#createForm").scrollIntoView({ behavior: "smooth" });
 });
 $("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
 $("#engine").onchange = $("#perPhoto").onchange = $("#color").onchange = updateEngine;

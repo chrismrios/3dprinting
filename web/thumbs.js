@@ -1,5 +1,5 @@
-// Small list thumbnails. A model with a rendered preview (or a thumbnail saved earlier) is just an image; any other
-// is drawn here once, one at a time, and saved on the server so no page has to download the model for it again.
+// Small list thumbnails, all drawn the same way: one 3/4 view of the model (a design's four-view review render is
+// too busy at this size). A thumbnail saved earlier is just an image; any other is drawn here once, one at a time, and saved on the server so no page has to download the model for it again.
 import * as THREE from "three";
 
 let renderer;
@@ -13,8 +13,7 @@ export function thumbImage(p, className = "thumb", size = 0) {
   // Sized here as well as in CSS: a phone holding an old style sheet must not show it full size.
   if (size) Object.assign(img.style, { width: size + "px", height: size + "px", flex: "none", objectFit: "contain" });
   if (!p.latest) return img;
-  if (p.preview) img.src = base + "preview.png";
-  else if (p.thumb) img.src = base + "thumb.png";
+  if (p.thumb) img.src = base + "thumb.png";
   else {
     queue.push({ img, base });
     drain();

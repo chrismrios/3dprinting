@@ -92,7 +92,11 @@
 
   <section id="stage">
     <div id="viewer"></div>
-    <div id="progress" hidden><span id="status"></span><button id="cancelBtn">Cancel</button><pre id="stream"></pre></div>
+    <div id="progress" hidden>
+      <div class="row"><span class="spinner"></span><b id="status" style="flex:1"></b><span id="elapsed" class="muted"></span><button id="cancelBtn">Cancel</button></div>
+      <ol id="steps"></ol>
+      <details id="working"><summary class="muted">Show Claude's working</summary><pre id="stream"></pre></details>
+    </div>
     <p id="empty">Pick what you are making on the left, describe it or add pictures, then press Generate.</p>
   </section>
 

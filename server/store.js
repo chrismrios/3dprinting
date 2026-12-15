@@ -92,7 +92,7 @@ export function listProjects() {
     .map((id) => {
       const { versions, ...p } = getProject(id);
       const last = versions.at(-1);
-      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !last?.hasPreview && !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
+      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), updated: last?.updated ?? last?.created ?? p.created };
     })
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }
