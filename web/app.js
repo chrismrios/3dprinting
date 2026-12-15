@@ -88,6 +88,7 @@ function builderSize(kind) {
   if (kind === "art") return { sizeMm: +$("#widthMm").value || 0, colors: +$("#colors").value || 0 };
   return { sizeMm: +$("#heightMm").value || 0, colors: $("#color").checked ? +$("#figColors").value || 0 : 1 };
 }
+$("#name").oninput = () => delete $("#name").dataset.auto; // typed by the user: keep it
 $("#bGo").onclick = guard(async () => {
   const kind = state.kind, btn = $("#bGo"), idea = $("#prompt").value.trim();
   if (!idea) throw new Error(kind === "design" ? "Type a few words about what you want first" : "Say what the picture should show first");
@@ -95,7 +96,8 @@ $("#bGo").onclick = guard(async () => {
   try {
     const r = await api("assist", "POST", { kind, idea, ...builderSize(kind) });
     const out = [];
-    if (r.name && !$("#name").value) $("#name").value = r.name;
+    // Fill the name unless the user typed their own; a name ✨ suggested earlier gets replaced.
+    if (r.name && (!$("#name").value || $("#name").dataset.auto)) { $("#name").value = r.name; $("#name").dataset.auto = "1"; }
     if (kind === "design") {
       undoText = $("#prompt").value;
       $("#prompt").value = r.prompt || undoText;
@@ -580,6 +582,8 @@ $("#createForm").onsubmit = guard(async (event) => {
     Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map(async (p) => ({ ...(await asImage(p.file, 1024)), ...(p.view && { view: p.view }) }))) });
     job.name ||= niceName(state.pics[0]?.file.name || "", `Figure ${$("#heightMm").value} mm`);
   }
+  // The name belongs to this model only: clear it so the next one doesn't inherit it.
+  $("#name").value = ""; delete $("#name").dataset.auto;
   const done = await run(job).finally(loadSpending);
   await openProject(done.projectId, done.n);
 });
