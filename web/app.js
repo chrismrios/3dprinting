@@ -105,7 +105,7 @@ $("#bGo").onclick = guard(async () => {
 function applySuggested(kind, s) {
   // A select only takes a value it offers; anything else would blank it.
   const set = (id, v) => { const e = $(id); if (v === undefined || v === null || !e) return; if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return; e.value = v; };
-  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); set("#magnetDia", s.magnetDia); set("#holeDia", s.holeDia); }
+  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); set("#magnetDia", s.magnetDia); set("#holeDia", s.holeDia); widthHint(); }
   if (kind === "sculpt") {
     if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine);
     if (s.color !== undefined) $("#color").checked = !!s.color;
@@ -221,7 +221,13 @@ async function loadLibrary() {
   }, p.latest ? thumbImage(p, "libthumb", 40) : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
   el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}` })),
   el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }))));
+  filterLibrary(); // a search stays applied when the list is redrawn
 }
+function filterLibrary() {
+  const q = $("#libSearch").value.trim().toLowerCase();
+  for (const li of $("#library").children) li.hidden = !!q && !li.querySelector(".grow").textContent.toLowerCase().includes(q);
+}
+$("#libSearch").oninput = filterLibrary;
 async function deleteProject(p) {
   if (!confirm(`Delete "${p.name}" and all its versions?`)) return;
   await api(`projects/${p.id}`, "DELETE");
@@ -246,7 +252,7 @@ async function showVersion(v) {
   $("#right").hidden = !v;
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) return viewer.show([]);
+  if (!v) { $("#dims").hidden = true; return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -259,7 +265,10 @@ async function showVersion(v) {
   $("#undoBtn").disabled = !v.undo;
   $("#summary").textContent = v.summary || v.prompt || "";
   showChecks(v.checks);
-  $("#legend").replaceChildren(...v.parts.map((p) => el("span", {}, el("span", { className: "dot", style: `background:${p.color}` }), ` ${p.name}`)));
+  // One dot per filament color, with the parts that use it.
+  const byColor = new Map();
+  for (const p of v.parts) byColor.set(p.color.toLowerCase(), [...(byColor.get(p.color.toLowerCase()) || []), p.name]);
+  $("#legend").replaceChildren(...[...byColor].map(([c, names]) => el("span", {}, el("span", { className: "dot", style: `background:${c}` }), ` ${names.join(", ")}`)));
   $("#dl3mf").href = url("model.3mf");
   $("#dlStl").href = url("model.stl");
   $("#stars").replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", { textContent: i <= v.rating ? "★" : "☆", title: `${i} star`, onclick: guard(() => rate({ rating: i === v.rating ? 0 : i })) })));
@@ -272,7 +281,65 @@ async function showVersion(v) {
   if (state.version !== v) return; // user moved on while loading
   viewer.show(parts);
   $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
+  showAdjust(v, parts);
+  showDims(parts);
 }
+/** The model's size in the corner of the 3D view, as the printer will make it. */
+function showDims(parts) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of parts) for (let i = 0; i < p.positions.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], p.positions[i]); hi[k] = Math.max(hi[k], p.positions[i]); }
+  $("#dims").hidden = !parts.length;
+  if (parts.length) $("#dims").textContent = `${(hi[0] - lo[0]).toFixed(0)} × ${(hi[1] - lo[1]).toFixed(0)} × ${(hi[2] - lo[2]).toFixed(0)} mm`;
+}
+
+// ---------- quick adjust ----------
+const SHAPES = [["outline", "Follow the artwork"], ["circle", "Circle"], ["rounded", "Rounded rectangle"], ["rect", "Rectangle"]];
+const ADJUST = {
+  relief: () => [
+    ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
+    ["style", "Top", [["flat", "Flat"], ["raised", "Raised design"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
+    ["magnetDia", "Magnet ⌀ (0 = none)", { min: 0, max: 60, step: 0.5 }], ["holeDia", "Hang hole ⌀ (0 = none)", { min: 0, max: 15, step: 0.5 }],
+  ],
+  sculpt: (painted) => [
+    ["heightMm", "Height (mm)", { min: 10, max: 250 }],
+    ...(painted ? [["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1 (plain)"]]]] : []),
+    ["baseCutMm", "Flat base cut (mm)", { min: 0, max: 30, step: 0.5 }], ["rotateZ", "Turn (°)", { min: -180, max: 180, step: 15 }],
+  ],
+};
+/** A design's named measurements: the `name = 12  # what it is` lines Claude keeps at the top of its script. */
+const KNOB = /^([A-Za-z]\w*)\s*=\s*(-?\d+(?:\.\d+)?)[ \t]*(?:#[ \t]*(.*))?$/gm;
+function scriptKnobs(script) {
+  return [...script.matchAll(KNOB)].slice(0, 16).map(([, name, value, note]) => [name, note ? note.charAt(0).toUpperCase() + note.slice(1) : name.replace(/_/g, " "), { step: "any" }, value]);
+}
+function showAdjust(v, parts) {
+  const design = !!v.hasScript, script = $("#script").value;
+  const fields = design ? scriptKnobs(script) : ADJUST[v.mode]?.(parts.some((p) => p.paint)) || [];
+  $("#adjust").hidden = !fields.length;
+  $("#adjustFields").replaceChildren(...fields.map(([key, label, opts, value]) => {
+    const now = String(value ?? v.params?.[key] ?? "");
+    const input = Array.isArray(opts)
+      ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
+      : el("input", { type: "number", ...opts });
+    input.value = now; input.dataset.key = key; input.dataset.was = input.value;
+    return el("label", {}, label, input);
+  }));
+}
+$("#adjustBtn").onclick = guard(async () => {
+  const v = state.version, inputs = [...$("#adjustFields").querySelectorAll("[data-key]")];
+  const changed = inputs.filter((i) => i.value !== i.dataset.was && i.value !== "");
+  if (!changed.length) throw new Error("Change a value first");
+  let job;
+  if (v.hasScript) {
+    let script = $("#script").value;
+    for (const i of changed) script = script.replace(new RegExp(`^(${i.dataset.key}\\s*=\\s*)-?\\d+(?:\\.\\d+)?`, "m"), (_, head) => head + i.value);
+    job = { mode: "script", projectId: state.project.id, n: v.n, script, adjusted: true };
+  } else {
+    job = { mode: "tune", projectId: state.project.id, n: v.n, changes: Object.fromEntries(changed.map((i) => [i.dataset.key, i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value])) };
+  }
+  const done = await run(job);
+  await openProject(done.projectId, done.n);
+  toast("Rebuilt. Undo goes back");
+});
 
 async function showChat() {
   const messages = await api(`projects/${state.project.id}/chat`);
@@ -344,6 +411,11 @@ const niceName = (fileName, fallback) => {
   const n = fileName.replace(/\.\w+$/, "").replace(/_+/g, " ").trim();
   return !n || /^(img|pxl|dsc|photo|image|screenshot|gemini generated image)\b|^[0-9a-f]{8}-|^[\w-]{20,}$/i.test(n) ? fallback : n;
 };
+function widthHint() {
+  const w = +$("#widthMm").value;
+  $("#widthHint").textContent = w && w < 50 ? `At ${w} mm only bold art holds up: lines thinner than 0.35 mm can't print. Detailed pictures look best at 50 mm or more.` : "";
+}
+$("#widthMm").addEventListener("input", widthHint);
 $("#createForm").onsubmit = guard(async (event) => {
   event.preventDefault();
   const kind = state.kind, job = { name: $("#name").value };

@@ -492,3 +492,25 @@ knob = cylinder(r=3, h=3, z0=3.9) | move(40, 0, 0) | color(1,0.45,0)`);
   assert.deepEqual(names.sort(), ["box", "lid"]);
   assert.equal([...model.matchAll(/<item /g)].length, 2);
 });
+
+test("quick adjust rebuilds raised art from its source, free, and undo goes back", async (t) => {
+  const N = 60, rgba = Buffer.alloc(N * N * 4, 255);
+  for (let y = 15; y < 45; y++) for (let x = 15; x < 45; x++) rgba.set([200, 30, 30, 255], (y * N + x) * 4);
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const job = async (body) => {
+    const { id } = await (await fetch(base + "/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    const text = await (await fetch(`${base}/api/jobs/${id}`)).text();
+    assert.match(text, /"type":"done"/, text.slice(-300));
+    return JSON.parse(text.trim().split("\n\n").at(-1).slice(6));
+  };
+  const made = await job({ name: "Tile", mode: "relief", relief: { image: { width: N, height: N, rgba: rgba.toString("base64") }, widthMm: 40, backing: "rect" } });
+  const width = async () => (await (await fetch(`${base}/api/projects/${made.projectId}`)).json()).versions.at(-1).params.widthMm;
+  assert.equal(await width(), 40);
+  await job({ mode: "tune", projectId: made.projectId, n: made.n, changes: { widthMm: 55, notASetting: 1 } });
+  assert.equal(await width(), 55);
+  await fetch(`${base}/api/projects/${made.projectId}/v/${made.n}/undo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  assert.equal(await width(), 40);
+});

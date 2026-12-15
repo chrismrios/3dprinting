@@ -204,6 +204,26 @@ async function sculpt(job, emit, signal) {
   emit({ type: "done", projectId, n: last.n });
 }
 
+/**
+ * Quick adjust: new settings for raised art or a figure, rebuilt from the kept source at once. No Claude, no fal.ai.
+ */
+async function tune(job, emit) {
+  const { projectId, n } = job;
+  const { meta, images } = store.versionData(projectId, n);
+  const art = meta.mode === "relief";
+  if (!art && meta.mode !== "sculpt") throw new Error("only raised art and figures have quick settings");
+  const src = store.source(projectId, n);
+  if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
+  const allowed = Object.keys(art ? RELIEF_PARAMS : SCULPT_PARAMS);
+  const changes = Object.fromEntries(Object.entries(job.changes || {}).filter(([k]) => allowed.includes(k)));
+  if (!Object.keys(changes).length) throw new Error("nothing to change");
+  if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
+  emit({ type: "status", text: "Rebuilding…" });
+  const built = await (art ? buildRelief(src.image, { ...meta.params, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
+  store.replaceVersion(projectId, n, { summary: meta.summary, checks: built.checks }, { parts: built.parts, png: built.png, params: built.params });
+  emit({ type: "done", projectId, n: +n, changed: true });
+}
+
 async function chat(job, emit, signal) {
   const { projectId, n } = job;
   const message = String(job.message || "").trim();
@@ -268,6 +288,7 @@ async function chat(job, emit, signal) {
 export async function generate(job, emit, signal) {
   if (job.image && !job.images) job.images = [job.image]; // older clients
   if (job.mode === "chat") return chat(job, emit, signal);
+  if (job.mode === "tune") return tune(job, emit);
   if (job.mode === "relief") return relief(job, emit, signal);
   if (job.mode === "sculpt") return sculpt(job, emit, signal);
   if (job.mode === "script") {
@@ -275,6 +296,8 @@ export async function generate(job, emit, signal) {
     const built = await runScript(job.script);
     const result = { ...built, script: job.script, summary: "Edited by hand." };
     if (job.projectId && job.n) {
+      // Quick adjust changes a few measurements: Claude's description of the model still holds.
+      if (job.adjusted) result.summary = store.versionData(job.projectId, job.n).meta.summary || result.summary;
       // Edited script for an existing version: refine it in place.
       store.replaceVersion(job.projectId, job.n, { summary: result.summary, checks: result.checks }, { parts: result.parts, png: result.png, script: result.script });
       return emit({ type: "done", projectId: job.projectId, n: +job.n, changed: true });

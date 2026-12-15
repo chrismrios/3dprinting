@@ -26,7 +26,8 @@ One short paragraph saying what you made and any assumption, then exactly one fe
 - Walls ≥ 1.2 mm, raised or engraved detail ≥ 0.6 mm wide and ≥ 0.6 mm high, holes ≥ 2 mm.
 - Fit clearance: 0.2 mm per side for snug, 0.4 mm for free-moving.
 - Make cutters longer than what they cut, to avoid coplanar faces.
-- Keep key dimensions as named numbers at the top so they are easy to change.
+- Keep key dimensions as named numbers at the top so they are easy to change, one per line with a short
+  comment saying what it is: `wall = 2  # wall thickness`. The app shows these as settings the user can change.
 - Set segs=64 or more on visible or measured round features.
 
 ## Multi-piece designs

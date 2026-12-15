@@ -19,10 +19,13 @@
     <button id="newBtn" class="wide">+ New model</button>
     <form id="createForm">
       <div id="kinds">
-        <button type="button" data-kind="design" class="kind on"><b>Design</b><span>Stands, holders, boxes, signs, parts. Claude designs it in CAD from your words.</span></button>
-        <button type="button" data-kind="art" class="kind"><b>Picture → raised art</b><span>Coins, magnets, badges, keychains, coasters. Copies a picture exactly.</span></button>
-        <button type="button" data-kind="sculpt" class="kind"><b>Sculpted figure</b><span>Animals, characters, figurines from photos, via an image-to-3D AI.</span></button>
+        <button type="button" data-kind="design" class="kind on"><b>📐 Design</b></button>
+        <button type="button" data-kind="art" class="kind"><b>🖼️ Raised art</b></button>
+        <button type="button" data-kind="sculpt" class="kind"><b>🗿 Figure</b></button>
       </div>
+      <p class="muted kindNote" data-for="design">Stands, holders, boxes with lids, signs, parts. Claude designs it in CAD from your words.</p>
+      <p class="muted kindNote" data-for="art">Badges, magnets, keychains, coins, coasters. Turns a picture into raised color art.</p>
+      <p class="muted kindNote" data-for="sculpt">Animals, characters, figurines. An image-to-3D AI sculpts it from 1–4 photos.</p>
 
       <input id="name" placeholder="Name (optional)" maxlength="80">
 
@@ -47,20 +50,22 @@
         <label class="check"><input id="selfCheck" type="checkbox" checked> Claude reviews its render (2 rounds)</label>
       </div>
 
-      <details data-for="art" open><summary>Options</summary>
+      <div data-for="art">
         <div class="row"><label>Width (mm)<input id="widthMm" type="number" value="80" min="15" max="250"></label>
           <label>Shape<select id="backing"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label></div>
-        <div class="row"><label>Top<select id="style"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
-          <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0"></label></div>
-        <div class="row"><label>Body (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6"></label>
-          <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2"></label></div>
-        <div class="row"><label>Magnet ⌀<input id="magnetDia" type="number" value="0" step="0.5" min="0"></label>
-          <label>Magnet depth<input id="magnetDepth" type="number" value="3" step="0.5" min="0"></label>
-          <label>Hang hole ⌀<input id="holeDia" type="number" value="0" step="0.5" min="0"></label></div>
-        <label>Colors<select id="colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label>
-        <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background around the design</label>
-        <p class="muted">0 = none. The magnet pocket is in the back, 0.3 mm wider than the magnet, for glue.</p>
-      </details>
+        <div class="row"><label>Magnet ⌀<input id="magnetDia" type="number" value="0" step="0.5" min="0" title="0 = none. A pocket in the back, 0.3 mm wider than the magnet, for glue"></label>
+          <label>Hang hole ⌀<input id="holeDia" type="number" value="0" step="0.5" min="0" title="0 = none"></label>
+          <label>Colors<select id="colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
+        <p class="muted" id="widthHint"></p>
+        <details><summary class="muted">More options</summary>
+          <div class="row"><label>Top<select id="style"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
+            <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0"></label></div>
+          <div class="row"><label>Body (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6"></label>
+            <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2"></label>
+            <label>Magnet depth<input id="magnetDepth" type="number" value="3" step="0.5" min="0"></label></div>
+          <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background around the design</label>
+        </details>
+      </div>
 
       <div data-for="sculpt">
         <label>Quality and price<select id="engine"></select></label>
@@ -77,21 +82,25 @@
         <div id="colorBox">
           <label class="check"><input id="color" type="checkbox"> <span>Color it from the model's own colors <span class="muted" id="colorCost"></span></span></label>
           <label id="figColorsBox">Number of colors<select id="figColors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2 (fastest, least waste)</option></select></label>
-          <p class="muted">Color figures print several times slower and purge far more filament than one color. You can change the number later in the chat, free: the colors are kept.</p>
+          <p class="muted">Color figures print much slower than one color. You can change the number of colors later, free.</p>
         </div>
-        <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
-        <div class="row"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250"></label>
-          <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0"></label></div>
+        <label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250"></label>
+        <details><summary class="muted">More options</summary>
+          <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0"></label>
+          <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
+        </details>
       </div>
 
       <button class="primary wide" id="createBtn">Generate</button>
     </form>
     <h3>Library</h3>
+    <input id="libSearch" type="search" placeholder="Search your models">
     <ul id="library"></ul>
   </aside>
 
   <section id="stage">
     <div id="viewer"></div>
+    <div id="dims" hidden></div>
     <div id="progress" hidden>
       <div class="row"><span class="spinner"></span><b id="status" style="flex:1"></b><span id="elapsed" class="muted"></span><button id="cancelBtn">Cancel</button></div>
       <ol id="steps"></ol>
@@ -111,6 +120,10 @@
     <p id="summary"></p>
     <ul id="checks"></ul>
     <div id="legend"></div>
+    <details id="adjust" open><summary>Adjust <span class="muted">— free and instant, no AI</span></summary>
+      <div id="adjustFields"></div>
+      <button id="adjustBtn" class="wide">Rebuild with these</button>
+    </details>
     <div id="printBox">
       <p id="printInfo" class="muted">Print time, color changes and filament come from Bambu Studio's own slicer.</p>
       <div class="row"><button id="sliceBtn" style="flex:1">Check print time</button><button id="sendBtn2" style="flex:1" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there">Send to printer</button></div>

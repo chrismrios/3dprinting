@@ -20,11 +20,13 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
    you use to make the picture or the front, side and back views, then add them to the app.
    For a Design, it writes the prompt for Claude here instead.
 2. **Generate**, then look at the model in 3D.
-3. **Chat** with Claude to change it. **Undo** and **Save a copy** keep earlier versions.
-4. **Print time and filament** appear by themselves: Bambu Studio slices each new model in the background
+3. **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
+   design's measurements. It rebuilds in seconds, free, with no AI.
+4. **Chat** with Claude for anything else. **Undo** and **Save a copy** keep earlier versions.
+5. **Print time and filament** appear by themselves: Bambu Studio slices each new model in the background
    (a few seconds) and shows time, color changes, and filament used.
-5. **Open in Bambu Studio**, or **Send to printer** through Bambu Connect.
-6. Rate the result and add print notes. Later designs learn from them.
+6. **Open in Bambu Studio**, or **Send to printer** through Bambu Connect.
+7. Rate the result and add print notes. Later designs learn from them.
 
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a
