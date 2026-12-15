@@ -159,11 +159,14 @@ const describe = (data) => ({
 
 export function addVersion(id, meta, data) {
   const n = (getProject(id).versions.at(-1)?.n ?? 0) + 1;
-  const d = dir(id, n);
-  mkdirSync(d, { recursive: true });
-  writeFiles(d, getProject(id).name, data);
+  // Written to a side folder and renamed when complete: a restart mid-save leaves no half-saved model.
+  const d = dir(id, n), part = d + ".part";
+  rmSync(part, { recursive: true, force: true });
+  mkdirSync(part, { recursive: true });
+  writeFiles(part, getProject(id).name, data);
   const full = { ...meta, n, created: new Date().toISOString(), rating: 0, printResult: "untested", notes: "", undo: 0, ...describe(data) };
-  writeJson(join(d, "meta.json"), full);
+  writeJson(join(part, "meta.json"), full);
+  renameSync(part, d);
   return full;
 }
 

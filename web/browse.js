@@ -82,3 +82,13 @@ $("#back").onclick = () => { location.hash = ""; };
 const route = () => (location.hash.length > 1 ? showProject(location.hash.slice(1)) : showList()).catch((e) => alert(e.message));
 addEventListener("hashchange", route);
 route();
+// A build keeps going on the PC while you browse; say so, and link back to watch it.
+async function showBuilding() {
+  const running = await fetch("/api/jobs").then((r) => r.json()).catch(() => []);
+  const b = document.querySelector("#building");
+  b.hidden = !running.length;
+  b.textContent = running.length ? `⏳ Still building${running[0].label ? `: ${running[0].label}` : ""} — it will appear here when done. Tap to watch.` : "";
+  if (running.length) setTimeout(showBuilding, 10000); else if (b.dataset.was) route();
+  b.dataset.was = running.length ? "1" : "";
+}
+showBuilding();

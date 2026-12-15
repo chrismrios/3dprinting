@@ -480,14 +480,14 @@ function setStatus(text) {
   if (now && now !== "Starting…") $("#steps").append(el("li", { textContent: now.replace(/…$/, "") }));
   $("#status").textContent = text;
 }
-async function run(job) {
+async function run(job, attach) {
   setBusy(true);
   $("#stream").textContent = "";
   $("#steps").replaceChildren();
   $("#working").open = false;
   $("#status").textContent = "Starting…";
   try {
-    const { id } = await api("jobs", "POST", job);
+    const { id } = attach ? { id: attach } : await api("jobs", "POST", job);
     state.job = id;
     return await new Promise((resolve, reject) => {
       // The job runs on the PC whatever happens to this page. If the stream drops (screen lock, switching apps,
@@ -692,8 +692,18 @@ $("#settings").onclose = guard(async () => {
 });
 
 setKind("design");
+/** A build started earlier (before going to the gallery, or on another device) shows its progress again and opens when done. */
+async function resumeRunning() {
+  const running = await api("jobs").catch(() => []);
+  const job = running.find((j) => ["cad", "relief", "sculpt", "chat", "script", "tune"].includes(j.mode));
+  if (!job || state.job) return;
+  toast(`Still building${job.label ? `: ${job.label}` : ""}…`);
+  const done = await run(null, job.id);
+  await openProject(done.projectId, done.n);
+}
 guard(async () => {
   await loadSettings();
+  guard(resumeRunning)();
   await loadLibrary();
   loadSpending();
   if (location.hash.length > 1) await openProject(location.hash.slice(1));

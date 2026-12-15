@@ -52,7 +52,8 @@ async function body(req) {
 function startJob(input) {
   const running = [...jobs.values()].filter((j) => !j.finished).length;
   if (running >= 2) throw new Error("two generations are already running; wait or cancel one");
-  const job = { id: randomUUID(), events: [], listeners: new Set(), finished: false, abort: new AbortController() };
+  const job = { id: randomUUID(), events: [], listeners: new Set(), finished: false, abort: new AbortController(),
+    label: String(input?.name || "").slice(0, 80), mode: input?.mode, started: Date.now() };
   jobs.set(job.id, job);
   const emit = (e) => {
     if (e.type !== "token") job.events.push(e); // tokens are live-only
@@ -124,6 +125,8 @@ async function api(req, res, path) {
   if (a === "health" && m === "GET") return send(res, 200, { running: [...jobs.values()].filter((j) => !j.finished).length });
   if (a === "jobs") {
     if (!id && m === "POST") return send(res, 202, { id: startJob(await body(req)) });
+    // Builds still running, so a page opened later (or reopened after the gallery) can pick them back up.
+    if (!id && m === "GET") return send(res, 200, [...jobs.values()].filter((j) => !j.finished).map(({ id, label, mode, started }) => ({ id, label, mode, started })));
     const job = jobs.get(id);
     if (!job) return send(res, 404, { error: "no such job" });
     if (m === "DELETE") return job.abort.abort(), send(res, 200, {});
