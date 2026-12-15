@@ -16,9 +16,9 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 | **Sculpted figure** | animals, characters | fal.ai turns 1–4 photos into a solid figure, colored to match them | $0.02–$2.00 per model |
 
 ## The workflow
-1. **✨ Prompt builder.** Describe the idea in a few words. Claude Haiku writes a prompt for Gemini, which
-   you use to make the picture or the front, side and back views, then add them to the app.
-   For a Design, it writes the prompt for Claude here instead.
+1. **Describe it** in the one box. Rough words are fine: press **✨ Improve prompt** to have Claude Haiku
+   fill in sizes, fit and colors (↩ Undo puts your words back), or just press Generate. For raised art and
+   figures, ✨ writes Gemini prompts for the picture or the front, side and back views instead.
 2. **Generate**, then look at the model in 3D.
 3. **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
    design's measurements. It rebuilds in seconds, free, with no AI.

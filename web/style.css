@@ -1,6 +1,7 @@
 :root { --bg:#f3f4f6; --panel:#fff; --ink:#1c1f24; --muted:#6b7280; --line:#e2e4e9; --accent:#00a050; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --bg:#14161a; --panel:#1d2025; --ink:#e8eaed; --muted:#9aa0a8; --line:#31353c; --accent:#12b866; } }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 [hidden] { display: none !important; }
 body { margin:0; height:100vh; display:flex; flex-direction:column; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
 header { display:flex; gap:12px; align-items:center; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
@@ -68,6 +69,8 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   aside { overflow:visible; }
   header .muted:not(a) { display:none; }
   body.viewing #createForm { display:none; }
+  /* iPhone zooms in on any text box under 16 px and stays zoomed: 16 px boxes stop that. */
+  input, textarea, select { font-size:16px; }
 }
 /* creation kinds */
 #kinds { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:8px 0 2px; }
@@ -108,10 +111,12 @@ summary { cursor:pointer; font-weight:600; margin:6px 0; }
 .spend { font-size:13px; margin:2px 0 8px; color:var(--muted, #666); }
 #spendBox ul { margin:4px 0 0; padding-left:18px; max-height:160px; overflow:auto; font-size:12px; }
 
-#builder { border:1px solid var(--line); border-radius:8px; padding:6px 9px; margin:6px 0; }
-#builder summary { cursor:pointer; font-weight:600; }
-#builder .bBlock { margin:8px 0; }
-#builder .bText { width:100%; font-size:12px; }
+.aiRow { align-items:end; gap:8px; margin:4px 0 6px; }
+.aiRow > button { white-space:nowrap; }
+.dOpts { flex:1; gap:8px; }
+.dOpts label { flex:1; margin:0; }
+#bOut .bBlock { margin:8px 0; }
+#bOut .bText { width:100%; font-size:12px; }
 #printBox { margin:8px 0; }
 #adjust { border:1px solid var(--line); border-radius:8px; padding:4px 9px; }
 #adjustFields { display:grid; grid-template-columns:1fr 1fr; gap:0 8px; }

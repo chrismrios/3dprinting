@@ -23,23 +23,22 @@
         <button type="button" data-kind="art" class="kind"><b>🖼️ Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind"><b>🗿 Figure</b></button>
       </div>
-      <p class="muted kindNote" data-for="design">Stands, holders, boxes with lids, signs, parts. Claude designs it in CAD from your words.</p>
+      <p class="muted kindNote" data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts. Claude designs it in CAD from your words; ✨ turns a few words into a full prompt.</p>
       <p class="muted kindNote" data-for="art">Badges, magnets, keychains, coins, coasters. Turns a picture into raised color art.</p>
       <p class="muted kindNote" data-for="sculpt">Animals, characters, figurines. An image-to-3D AI sculpts it from 1–4 photos.</p>
 
       <input id="name" placeholder="Name (optional)" maxlength="80">
 
-      <details id="builder"><summary>✨ Prompt builder <span class="muted" id="bWhat"></span></summary>
-        <textarea id="bIdea" rows="2"></textarea>
-        <div class="row"><label><span id="bSizeLabel">Size (mm)</span><input id="bSize" type="number" min="10" max="250" placeholder="Auto"></label>
-          <label>Colors<select id="bColors"><option value="">Auto</option><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></label></div>
-        <label data-for="art">Use<select id="bUse"><option>Keychain</option><option>Fridge magnet</option><option>Coin or token</option><option>Badge or patch</option><option>Coaster</option><option>Sign or plaque</option></select></label>
-        <button type="button" id="bGo" class="wide">Build prompt</button>
-        <div id="bOut"></div>
-      </details>
-
-      <label data-for="design">Describe it<textarea id="prompt" rows="5" placeholder="A MagSafe stand for an iPhone 16 Pro Max, 12° recline, cable out the back, matte white"></textarea></label>
-      <label data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span><textarea id="artPrompt" rows="2" placeholder="A round 50 mm keychain, raised design, 4 mm hole"></textarea></label>
+      <!-- One box per type. ✨ turns rough words into a full prompt (design) or Gemini picture prompts (art, figure). -->
+      <label class="promptLabel"><span data-for="design">Describe it</span><span data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span></span><span data-for="sculpt">What figure? <span class="muted">(only for ✨ picture prompts)</span></span>
+        <textarea id="prompt" rows="4"></textarea></label>
+      <div class="row aiRow">
+        <button type="button" id="bGo" title="Claude (Haiku) rewrites your words into a detailed prompt">✨ <span id="bGoText">Improve prompt</span></button>
+        <button type="button" id="bUndo" hidden>↩ Undo</button>
+        <span data-for="design" class="row dOpts"><label>Size (mm)<input id="bSize" type="number" min="10" max="250" placeholder="Auto"></label>
+          <label>Colors<select id="bColors"><option value="">Auto</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label></span>
+      </div>
+      <div id="bOut"></div>
 
       <label><span data-for="design">Pictures <span class="muted">(optional, several allowed)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different angles help)</span></span>
         <input id="pics" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>

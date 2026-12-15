@@ -23,5 +23,6 @@ It is a very new project: review the diff before upgrading the pinned version.
 - Millimetres, Z up, 256 mm build volume.
 - The server must stay bound to 127.0.0.1; it can launch Claude and Bambu Studio. Phone access goes through
   `tailscale serve` (tailnet only, never funnel); the server accepts only localhost and this machine's ts.net name.
-- To restart the running app, stop only the `node` process on port 3456: tailscaled listens on that port too.
+- To restart the running app, run `scripts/restart.ps1`: it waits until no generation is running (a restart
+  cuts jobs off), then stops only the `node` process on port 3456 (tailscaled listens on that port too).
 - Model scripts are untrusted: keep running them in the WASM worker with its timeout.

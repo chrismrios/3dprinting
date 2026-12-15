@@ -120,16 +120,21 @@ async function api(req, res, path) {
       }
     }
   }
+  // How many generations are running: a restart waits until this is 0, or it would cut them off.
+  if (a === "health" && m === "GET") return send(res, 200, { running: [...jobs.values()].filter((j) => !j.finished).length });
   if (a === "jobs") {
     if (!id && m === "POST") return send(res, 202, { id: startJob(await body(req)) });
     const job = jobs.get(id);
     if (!job) return send(res, 404, { error: "no such job" });
     if (m === "DELETE") return job.abort.abort(), send(res, 200, {});
+    if (b === "state") return send(res, 200, { finished: job.finished, events: job.events.length });
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     for (const e of job.events) res.write(`data: ${JSON.stringify(e)}\n\n`);
     if (job.finished) return res.end();
     job.listeners.add(res);
-    return res.on("close", () => job.listeners.delete(res));
+    // A comment line every 15 s keeps the stream open through proxies (tailscale serve) while Claude is thinking.
+    const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+    return res.on("close", () => { clearInterval(ping); job.listeners.delete(res); });
   }
   return send(res, 404, { error: "not found" });
 }

@@ -31,6 +31,16 @@ One short paragraph saying what you made and any assumption, then exactly one fe
 - Keep key dimensions as named numbers at the top so they are easy to change, one per line with a short
   comment saying what it is: `wall = 2  # wall thickness`. The app shows these as settings the user can change.
 - Set segs=64 or more on visible or measured round features.
+- Layers are 0.2 mm: make heights, especially color steps and raised details, multiples of 0.2 mm, so each
+  color starts exactly on a layer instead of being rounded away.
+- Printed holes come out about 0.1–0.2 mm small: add that to holes that must fit something (screws, pins,
+  magnets). Common sizes: M3 screw clearance 3.4 mm, M4 4.5 mm; M3 heat-set insert 4.0 mm hole, 5 mm deep.
+- A hole running sideways (horizontal) should have a pointed or flat top (teardrop) so it prints without
+  support. Round the top edges for comfort, but leave a 0.4 mm chamfer, not a fillet, on bottom edges that
+  touch the plate: the first layer spreads a little, and a chamfer keeps fitted edges true.
+- Hanging loops (ornaments, keychains, signs): lay them flat in the plate's plane so the layers run around
+  the loop, hole ≥ 3 mm (5 mm for ribbon), ring ≥ 2.5 mm wide and as thick as the part.
+- Flat decorative parts (ornaments, plaques, badges): base 3–5 mm thick, details raised 0.6–1.2 mm on top.
 
 ## Multi-piece designs
 When the object is made of pieces that print separately (a box and its lid, parts that clip, slide or screw

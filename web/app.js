@@ -60,34 +60,46 @@ function showPics(list, box) {
 const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
 
 // ---------- kinds ----------
-const BUILDER = {
-  design: { what: "— describe it, get a full prompt for Claude", idea: "What is it and what is it for? e.g. a stand for my Switch controller", size: "Size (mm)", sizeVal: "", colors: "" },
-  art: { what: "— a Gemini prompt for a picture that prints well small", idea: "What should the picture show? e.g. our book club logo, a horned warrior, mountains", size: "Width (mm)", sizeVal: 50, colors: "3" },
-  sculpt: { what: "— 3 Gemini prompts: front, side and back of one figure", idea: "What figure? e.g. a cartoon corgi sitting, orange and white", size: "Height (mm)", sizeVal: 80, colors: "3" },
+// One box per type; each type keeps its own text. ✨ improves a design prompt in place, or writes Gemini
+// picture prompts for raised art and figures from the same words.
+const BOX = {
+  design: { hint: "A stand for my Switch controller, or a box with a lid for SD cards. Rough is fine: ✨ fills in the details.", ai: "Improve prompt" },
+  art: { hint: "What the picture shows and what it's for, e.g. our book club logo as a fridge magnet", ai: "Picture prompt for Gemini" },
+  sculpt: { hint: "e.g. a cartoon corgi sitting, orange and white", ai: "Picture prompts for Gemini" },
 };
-function setBuilder(kind) {
-  const b = BUILDER[kind];
-  $("#bWhat").textContent = b.what;
-  $("#bIdea").placeholder = b.idea;
-  $("#bSizeLabel").textContent = b.size;
-  $("#bSize").value = b.sizeVal;
-  $("#bColors").value = b.colors; // Auto for designs: Claude picks what the idea needs
+const boxText = {};
+let undoText = null;
+function setBuilder(kind, from) {
+  if (from) boxText[from] = $("#prompt").value;
+  $("#prompt").value = boxText[kind] || "";
+  $("#prompt").placeholder = BOX[kind].hint;
+  $("#bGoText").textContent = BOX[kind].ai;
   $("#bOut").replaceChildren();
+  $("#bUndo").hidden = true; undoText = null;
 }
 function copyBlock(title, text) {
   const pre = el("textarea", { className: "bText", readOnly: true, rows: 5, value: text });
   return el("div", { className: "bBlock" }, el("div", { className: "row" }, el("b", { textContent: title, style: "flex:1" }),
     el("button", { type: "button", textContent: "Copy", onclick: guard(async () => { pre.select(); await navigator.clipboard.writeText(text).catch(() => document.execCommand("copy")); toast("Copied: paste it into Gemini"); }) })), pre);
 }
+/** Size and colors for the builder: the design's own Auto boxes, or the art/figure settings already on the form. */
+function builderSize(kind) {
+  if (kind === "design") return { sizeMm: +$("#bSize").value || 0, colors: +$("#bColors").value || 0 };
+  if (kind === "art") return { sizeMm: +$("#widthMm").value || 0, colors: +$("#colors").value || 0 };
+  return { sizeMm: +$("#heightMm").value || 0, colors: $("#color").checked ? +$("#figColors").value || 0 : 1 };
+}
 $("#bGo").onclick = guard(async () => {
-  const kind = state.kind, btn = $("#bGo");
-  btn.disabled = true; btn.textContent = "Building…";
+  const kind = state.kind, btn = $("#bGo"), idea = $("#prompt").value.trim();
+  if (!idea) throw new Error(kind === "design" ? "Type a few words about what you want first" : "Say what the picture should show first");
+  btn.disabled = true; $("#bGoText").textContent = "Working…";
   try {
-    const r = await api("assist", "POST", { kind, idea: $("#bIdea").value, sizeMm: +$("#bSize").value, colors: +$("#bColors").value, use: kind === "art" ? $("#bUse").value : "" });
+    const r = await api("assist", "POST", { kind, idea, ...builderSize(kind) });
     const out = [];
     if (r.name && !$("#name").value) $("#name").value = r.name;
     if (kind === "design") {
-      out.push(copyBlock("Prompt for Claude", r.prompt || ""), el("button", { type: "button", className: "wide", textContent: "Use this prompt", onclick: () => { $("#prompt").value = r.prompt || ""; toast("Prompt filled in: press Generate"); } }));
+      undoText = $("#prompt").value;
+      $("#prompt").value = r.prompt || undoText;
+      $("#bUndo").hidden = false;
       if (r.questions?.length) out.push(el("p", { className: "muted", textContent: "Worth checking: " + r.questions.join(" · ") }));
     } else if (kind === "art") {
       out.push(copyBlock("Prompt for Gemini", r.prompt || ""));
@@ -96,14 +108,16 @@ $("#bGo").onclick = guard(async () => {
       for (const [k, label] of [["front", "Front view"], ["side", "Left side view"], ["back", "Back view"]]) if (r.prompts?.[k]) out.push(copyBlock(`Gemini · ${label}`, r.prompts[k]));
       out.push(el("p", { className: "muted", textContent: "Make all three in the same Gemini chat so the character stays the same, add them under Photos, and mark them Front, Left side and Back." }));
     }
-    const s = r.settings || {};
-    if (Object.keys(s).length) out.push(el("button", { type: "button", className: "wide", textContent: "Apply suggested settings", onclick: () => applySuggested(kind, s) }));
+    const st = r.settings || {};
+    if (kind !== "design" && Object.keys(st).length) out.push(el("button", { type: "button", className: "wide", textContent: "Apply suggested settings", onclick: () => applySuggested(kind, st) }));
     if (r.tips?.length) out.push(el("ul", { className: "muted" }, ...r.tips.map((t) => el("li", { textContent: t }))));
     $("#bOut").replaceChildren(...out);
+    if (kind === "design") toast("Prompt improved: edit it if you like, then Generate");
   } finally {
-    btn.disabled = false; btn.textContent = "Build prompt";
+    btn.disabled = false; $("#bGoText").textContent = BOX[kind].ai;
   }
 });
+$("#bUndo").onclick = () => { if (undoText !== null) $("#prompt").value = undoText; undoText = null; $("#bUndo").hidden = true; $("#bOut").replaceChildren(); };
 function applySuggested(kind, s) {
   // A select only takes a value it offers; anything else would blank it.
   const set = (id, v) => { const e = $(id); if (v === undefined || v === null || !e) return; if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return; e.value = v; };
@@ -121,8 +135,9 @@ function setKind(kind) {
   // Each type keeps its own pictures: a badge picture must not ride along to Claude or fal.ai.
   state.picsByKind[state.kind] = state.pics;
   state.pics = state.picsByKind[kind] ||= [];
+  const from = state.kind;
   state.kind = kind;
-  setBuilder(kind);
+  setBuilder(kind, from !== kind && from);
   for (const b of $("#kinds").children) b.classList.toggle("on", b.dataset.kind === kind);
   for (const e of document.querySelectorAll("[data-for]")) e.hidden = !e.dataset.for.split(" ").includes(kind);
   state.pics.splice(MAX_PICS[kind]);
@@ -475,17 +490,41 @@ async function run(job) {
     const { id } = await api("jobs", "POST", job);
     state.job = id;
     return await new Promise((resolve, reject) => {
-      const source = new EventSource(`/api/jobs/${id}`);
-      const stop = (fn, x) => { source.close(); fn(x); };
-      source.onmessage = (m) => {
-        const e = JSON.parse(m.data);
-        if (e.type === "status") setStatus(e.text);
-        if (e.type === "token") { const s = $("#stream"); s.textContent = (s.textContent + e.text).slice(-4000); s.scrollTop = s.scrollHeight; }
-        if (e.type === "preview") { viewer.show(e.parts); $("#empty").hidden = true; }
-        if (e.type === "error") stop(reject, new Error(e.text));
-        if (e.type === "done") stop(resolve, e);
+      // The job runs on the PC whatever happens to this page. If the stream drops (screen lock, switching apps,
+      // a network blip), reconnect: the server replays what happened so far, and events already seen are skipped.
+      let source, seen = 0, ended = false, lastStatus = "";
+      const stop = (fn, x) => { ended = true; source?.close(); fn(x); };
+      const connect = () => {
+        let count = 0;
+        source = new EventSource(`/api/jobs/${id}`);
+        source.onmessage = (m) => {
+          const e = JSON.parse(m.data);
+          if (e.type === "token") { const s = $("#stream"); s.textContent = (s.textContent + e.text).slice(-4000); s.scrollTop = s.scrollHeight; return; }
+          if (++count <= seen) return; // replayed after a reconnect
+          seen = count;
+          if (e.type === "status") { lastStatus = e.text; setStatus(e.text); }
+          if (e.type === "preview") { viewer.show(e.parts); $("#empty").hidden = true; }
+          if (e.type === "error") stop(reject, new Error(e.text));
+          if (e.type === "done") stop(resolve, e);
+        };
+        source.onerror = () => {
+          source.close();
+          if (!ended) reconnect(Date.now());
+        };
       };
-      source.onerror = () => stop(reject, new Error("Lost connection to the server"));
+      const reconnect = async (since) => {
+        $("#status").textContent = "Connection dropped, reconnecting… (it keeps working on the PC)";
+        while (!ended) {
+          await new Promise((r) => setTimeout(r, 2000));
+          try {
+            const r = await fetch(`/api/jobs/${id}/state`);
+            if (r.status === 404) return stop(reject, new Error("The app was restarted while this was running, so it stopped. Please press Generate again."));
+            if (r.ok) { $("#status").textContent = lastStatus || "Working…"; return connect(); }
+          } catch { /* still offline */ }
+          if (Date.now() - since > 10 * 60000) return stop(reject, new Error("Can't reach the PC. When you're back online, the model will be in your library if it finished."));
+        }
+      };
+      connect();
     });
   } finally {
     state.job = null;
@@ -508,7 +547,7 @@ $("#createForm").onsubmit = guard(async (event) => {
   const kind = state.kind, job = { name: $("#name").value };
   if (kind === "design") {
     if (!$("#prompt").value.trim() && !state.pics.length) throw new Error("Describe it or add a picture");
-    Object.assign(job, { mode: "cad", prompt: $("#prompt").value, model: $("#model").value, selfCheck: $("#selfCheck").checked, glue: $("#glue").checked,
+    Object.assign(job, { mode: "cad", prompt: [$("#prompt").value.trim(), +$("#bSize").value ? `Overall size about ${+$("#bSize").value} mm.` : "", +$("#bColors").value ? `Use ${+$("#bColors").value} color${+$("#bColors").value > 1 ? "s" : ""}.` : ""].filter(Boolean).join("\n"), model: $("#model").value, selfCheck: $("#selfCheck").checked, glue: $("#glue").checked,
       images: await Promise.all(state.pics.map((p) => asImage(p.file))) });
   }
   if (kind === "art") {
@@ -517,8 +556,8 @@ $("#createForm").onsubmit = guard(async (event) => {
     const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
     const v = (id) => $(id).value;
     Object.assign(job, {
-      mode: "relief", prompt: $("#artPrompt").value, model: $("#model").value,
-      images: $("#artPrompt").value.trim() ? [await asImage(file, 800)] : [],
+      mode: "relief", prompt: $("#prompt").value, model: $("#model").value,
+      images: $("#prompt").value.trim() ? [await asImage(file, 800)] : [],
       relief: {
         image: { width: canvas.width, height: canvas.height, rgba: base64(data) },
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
