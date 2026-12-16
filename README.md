@@ -27,7 +27,9 @@ figure tiers compare, where colors come from.
    figures, ✨ writes Gemini prompts for the picture or the front, side and back views instead.
 2. **Generate**, then look at the model in 3D. For designs, **Max colors** is a limit (Claude uses fewer when
    the object doesn't need them) and **Render reviews** (0–4) sets how many times Claude checks its render and fixes it.
-3. **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
+3. **Edit it.** With a model open, the form edits it: change anything and press **Update this model** (Undo goes
+   back), or **Save as new model** for a separate copy. The buttons on the 3D view are Undo, **Save version** (a
+   snapshot to come back to), **Duplicate** and **New**. Or **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
    design's measurements. It rebuilds in seconds, free, with no AI.
 4. **Chat** with Claude for anything else. **Undo** and **Save a copy** keep earlier versions.
 5. **Print time and filament** appear by themselves: Bambu Studio slices each new model in the background
@@ -49,6 +51,12 @@ On an open model, **Duplicate** makes a separate copy to change, and **New from 
 in the form to edit and generate afresh.
 **Select** picks several models to **Archive** (kept, but out of the gallery; see them under Archived) or **Delete**.
 **Activity** shows your fal.ai balance, what you've spent this month and in total, and each call; click one for details.
+
+## Ornaments and keychains
+For raised art, **Hang → Loop on top** adds a rounded tab above the shape with the hole in it, so the art isn't cut,
+in the rim's color. Pick the hole size (4 mm for a keyring, 5 mm for an ornament hook or ribbon) and move it left or
+right with **Position**, in the form or in Adjust. **Hole inside** punches it through the border instead. The default
+is in Settings.
 
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a

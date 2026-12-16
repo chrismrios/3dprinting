@@ -173,7 +173,9 @@ export const RELIEF_PARAMS = {
   style: '"flat" (all colors level, flat top) or "raised" (the background/body color stays low, other colors stand up by colorMm)',
   backing: '"outline" (follows the artwork), "circle", "rounded" (rounded rectangle) or "rect"',
   marginMm: "border around the artwork when backing is not outline, 0-30",
-  holeDia: "hang hole for a keyring or string in mm, 0 = none (2-8 typical)",
+  holeDia: "hang hole in mm, 0 = none (4 for a keyring, 5 for an ornament hook or ribbon)",
+  hang: '"tab" (a loop sticking out above the shape, so the art is not cut; best for ornaments) or "inside" (a hole punched through the shape)',
+  holeX: "moves the hang hole left (negative) or right (positive) of the center, in mm; 0 = centered",
   magnetDia: "magnet pocket diameter in mm, 0 = none",
   magnetDepth: "magnet pocket depth in mm",
   colors: "maximum colors, 1-4",
@@ -192,6 +194,8 @@ export function reliefParams(opts = {}) {
     backing: BACKINGS.includes(opts.backing) ? opts.backing : "outline",
     marginMm: clamp(opts.marginMm, 0, 30, 3),
     holeDia: clamp(opts.holeDia, 0, 15, 0),
+    hang: opts.hang === "tab" ? "tab" : "inside",
+    holeX: clamp(opts.holeX, -120, 120, 0),
     magnetDia: clamp(opts.magnetDia, 0, 60, 0),
     magnetDepth: clamp(opts.magnetDepth, 0, 8, 3),
     colors: Math.round(clamp(opts.colors, 1, MAX_FILAMENTS, MAX_FILAMENTS)),
@@ -204,7 +208,7 @@ export function buildRelief(image, input) {
   const { width: W0, height: H0 } = image;
   const rgba = Buffer.from(image.rgba, "base64");
   if (!(W0 > 1 && H0 > 1 && W0 <= MAX_SIDE && H0 <= MAX_SIDE) || rgba.length !== W0 * H0 * 4) throw new Error(`bad image data (max ${MAX_SIDE} × ${MAX_SIDE})`);
-  const { widthMm, colorMm, magnetDia, magnetDepth, backing, marginMm, holeDia } = opts;
+  const { widthMm, colorMm, magnetDia, magnetDepth, backing, marginMm, holeDia, hang, holeX } = opts;
   let baseMm = opts.baseMm;
   const notes = [];
 
@@ -227,7 +231,7 @@ export function buildRelief(image, input) {
   const outlineColor = mostCommon(edgeCells(art, aw, ah).map((i) => art[i]), colors.length);
 
   // Backing and hang hole are drawn into the same grid as the artwork, so one tracing pass handles everything.
-  const holeRoom = holeDia > 0 ? holeDia + 3 : 0; // hole plus a 1.5 mm wall either side
+  const holeRoom = holeDia > 0 && hang === "inside" ? holeDia + 3 : 0; // hole plus a 1.5 mm wall either side
   let cell, w, h, labels;
   if (backing === "outline") {
     cell = widthMm / aw;
@@ -257,7 +261,7 @@ export function buildRelief(image, input) {
     for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (art[y * aw + x] >= 0) labels[(y + padTop) * w + x + padX] = art[y * aw + x];
   }
   if (cell * h > 250 || cell * w > 256) throw new Error("the model is too big for the bed at this width; reduce the width");
-  if (holeDia > 0) punchHole(labels, w, h, cell, holeDia, notes);
+  if (holeDia > 0 && hang === "inside") punchHole(labels, w, h, cell, holeDia, holeX, notes);
 
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
   // Soft-edge colors go first, so only real lines are thickened.
@@ -272,6 +276,11 @@ export function buildRelief(image, input) {
       notes.push({ level: "warn", text: `${Math.round((100 * n) / total[c])}% of the ${hex(colors[c])} detail is thinner than ${MIN_FEATURE_MM} mm and was dropped; make it bigger` });
   });
 
+  // The loop goes on after the clean-up, so it takes the cleaned edge color (the fringe of a picture can differ).
+  if (holeDia > 0 && hang === "tab") {
+    ({ labels, h } = addLoop(labels, w, h, cell, holeDia, holeX, colors.length, notes));
+    if (cell * h > 250) throw new Error("the model is too big for the bed with the hang loop; reduce the width");
+  }
   const count = colors.map((_, c) => labels.filter((v) => v === c).length);
   const rimCount = colors.map(() => 0);
   for (let i = 0; i < w * h; i++) {
@@ -314,9 +323,41 @@ function edgeCells(labels, w, h) {
   return out;
 }
 
-/** A round hole near the top centre, where a 1.5 mm wall of solid material fits all around it. */
-function punchHole(labels, w, h, cell, holeDia, notes) {
-  const r = holeDia / 2 / cell, R = (holeDia / 2 + 1.5) / cell, cx = w / 2;
+/** A loop on top: a rounded tab above the shape with the hole in it, so the artwork is not cut. Rows are added
+ *  above the grid for it. The ring is ≥ 2.5 mm wide (strong enough for an ornament) and the hole sits fully above the
+ *  art beneath it. holeX moves it along the top edge. */
+const LOOP_WALL = 2.5;
+function addLoop(labels, w, h, cell, holeDia, holeX, colorCount, notes) {
+  const r = holeDia / 2 / cell, R = (holeDia / 2 + LOOP_WALL) / cell, gap = 0.3 / cell;
+  const cx = Math.min(w - R, Math.max(R, w / 2 + holeX / cell));
+  // The highest point of the shape under the loop, so the hole clears everything beneath it.
+  let top = h;
+  for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++)
+    for (let y = 0; y < h; y++) if (labels[y * w + x] >= 0) { top = Math.min(top, y); break; }
+  if (top === h) throw new Error("no shape under the hang loop; move it toward the middle");
+  // The loop matches the shape's edge: the color most of its outline has, which is also the color of its sides.
+  const color = mostCommon(edgeCells(labels, w, h).map((i) => labels[i]), colorCount);
+  const pad = Math.max(0, Math.ceil(R + r + gap - top) + 1), out = new Int32Array(w * (h + pad)).fill(OUT);
+  out.set(labels, pad * w);
+  const cy = top + pad - r - gap, bottom = top + pad + LOOP_WALL / cell;
+  for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.ceil(bottom); y++)
+    for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++) {
+      const px = x + 0.5, py = y + 0.5, i = y * w + x;
+      if (i >= out.length || out[i] >= 0) continue;
+      // Rounded on top, straight sides down into the shape.
+      if (py >= cy ? Math.abs(px - cx) <= R : Math.hypot(px - cx, py - cy) <= R) out[i] = color;
+    }
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+    for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
+      if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) out[y * w + x] = OUT;
+  const where = Math.abs(holeX) < 0.5 ? "at the top center" : `${Math.abs(holeX).toFixed(0)} mm ${holeX < 0 ? "left" : "right"} of center`;
+  notes.push({ level: "ok", text: `Hang loop with a ${holeDia} mm hole ${where}, above the art${holeDia < 3 ? " (small: 4–5 mm takes a ribbon or ornament hook)" : ""}` });
+  return { labels: out, h: h + pad };
+}
+
+/** A round hole near the top, where a 1.5 mm wall of solid material fits all around it. */
+function punchHole(labels, w, h, cell, holeDia, holeX, notes) {
+  const r = holeDia / 2 / cell, R = (holeDia / 2 + 1.5) / cell, cx = Math.min(w - R, Math.max(R, w / 2 + holeX / cell));
   const solidDisc = (cy) => {
     for (let y = Math.floor(cy - R); y <= Math.ceil(cy + R); y++)
       for (let x = Math.floor(cx - R); x <= Math.ceil(cx + R); x++)
@@ -328,7 +369,7 @@ function punchHole(labels, w, h, cell, holeDia, notes) {
     for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
         if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) labels[y * w + x] = OUT;
-    notes.push({ level: "ok", text: `Hang hole ${holeDia} mm at the top` });
+    notes.push({ level: "ok", text: `Hang hole ${holeDia} mm inside the top${holeDia < 3 ? " (small: 4–5 mm takes a ribbon or ornament hook)" : ""}` });
     return;
   }
   throw new Error("no room for the hang hole; use a backing shape or a smaller hole");

@@ -593,3 +593,28 @@ test("activity: the log lists calls newest first", async (t) => {
   assert.ok(Array.isArray(r.entries));
   for (let i = 1; i < r.entries.length; i++) assert.ok(r.entries[i - 1].at >= r.entries[i].at);
 });
+
+test("raised art: a hang loop sits above the art in the rim's color, and can move along the top", () => {
+  const N = 200, rgba = Buffer.alloc(N * N * 4, 255);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - 100, y - 100);
+      const c = d < 95 ? (d < 85 ? [110, 190, 175] : [60, 40, 20]) : null; // teal disc, brown rim
+      if (c) rgba.set([...c, 255], (y * N + x) * 4);
+    }
+  const image = { width: N, height: N, rgba: rgba.toString("base64") };
+  const plain = buildRelief(image, { widthMm: 50 });
+  const span = (r, k) => { let lo = Infinity, hi = -Infinity; for (const p of r.parts) for (let i = k; i < p.positions.length; i += 3) { lo = Math.min(lo, p.positions[i]); hi = Math.max(hi, p.positions[i]); } return hi - lo; };
+  const loop = buildRelief(image, { widthMm: 50, holeDia: 5, hang: "tab" });
+  assert.ok(span(loop, 1) > span(plain, 1) + 5, "the loop adds height above the disc");
+  assert.ok(loop.checks.some((c) => /Hang loop with a 5 mm hole at the top center/.test(c.text)), JSON.stringify(loop.checks));
+  const highest = (r) => r.parts.map((p) => { let hi = -Infinity; for (let i = 1; i < p.positions.length; i += 3) hi = Math.max(hi, p.positions[i]); return [p.color, hi]; });
+  const top = Math.max(...highest(loop).map(([, hi]) => hi));
+  const dark = (hex) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16) < 300;
+  assert.ok(highest(loop).filter(([, hi]) => hi > top - 0.01).every(([c]) => dark(c)), "the loop takes the brown rim color, not the teal");
+  const moved = buildRelief(image, { widthMm: 50, holeDia: 5, hang: "tab", holeX: 12 });
+  assert.ok(moved.checks.some((c) => /12 mm right of center/.test(c.text)));
+  // Old models keep a hole inside when rebuilt: no hang setting means inside.
+  const old = buildRelief(image, { widthMm: 50, holeDia: 4 });
+  assert.ok(old.checks.some((c) => /inside the top/.test(c.text)));
+});

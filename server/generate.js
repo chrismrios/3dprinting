@@ -126,6 +126,14 @@ async function askSettings({ what, schema, current, request, images, model, chat
 }
 
 function save(job, result, kind, extra = {}) {
+  // Update: the form's changes replace the open version in place (Undo goes back), instead of making a new model.
+  if (job.update && job.projectId && job.n) {
+    const meta = store.replaceVersion(job.projectId, job.n, {
+      mode: job.mode, prompt: job.prompt || "", model: job.model || null, summary: result.summary || "", checks: result.checks,
+      engine: extra.engine || null, ...(extra.cost !== undefined && { cost: extra.cost }),
+    }, { parts: result.parts, png: result.png, script: result.script, images: job.images?.length ? job.images : undefined, source: result.source, params: result.params });
+    return { ...meta, projectId: job.projectId };
+  }
   const projectId = job.projectId || store.createProject(job.name || job.prompt || "Untitled", kind).id;
   const v = store.addVersion(projectId, {
     mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null,
@@ -152,7 +160,9 @@ async function design(job, emit, signal) {
 }
 
 async function relief(job, emit, signal) {
-  const image = job.relief?.image;
+  // Updating without a new picture rebuilds from the picture the model already has.
+  const image = job.relief?.image || (job.update && job.projectId ? store.source(job.projectId, job.n)?.image : null)
+    || (job.from?.projectId ? store.source(job.from.projectId, job.from.n)?.image : null); // Save as new model, same picture
   if (!image) throw new Error("choose a picture first");
   let params = reliefParams(job.relief), summary = "";
   if (job.prompt?.trim()) {
@@ -210,7 +220,7 @@ async function sculpt(job, emit, signal) {
     const built = buildSculpt(c.mesh, params);
     if (c.notes?.length) built.checks.push(...c.notes);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
-    last = save({ ...job, projectId }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine, cost: c.cost });
+    last = save({ ...job, projectId, update: job.update && c === candidates[0] }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine, cost: c.cost });
     projectId = last.projectId;
   }
   store.tagSpend(spends, projectId);

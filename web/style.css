@@ -39,7 +39,7 @@ button .i { font-size:18px; vertical-align:0; }
 .icon.danger:hover { color:var(--danger); }
 .ai { background:var(--ai-soft); color:var(--ai); border-color:color-mix(in srgb, var(--ai) 30%, transparent); font-weight:600; }
 .wide { width:100%; margin:8px 0 0; }
-label { display:block; margin:10px 0 0; font-size:13px; font-weight:500; }
+label { display:block; margin:8px 0 0; font-size:13px; font-weight:500; }
 label .muted { font-weight:400; }
 .lab { display:inline-flex; align-items:center; gap:2px; }
 .check { display:flex; align-items:center; font-weight:400; }
@@ -94,16 +94,17 @@ aside { background:var(--panel); overflow:auto; }
 #right > .panelHead, #right > #versions, #right > #versionActions, #right > #summary, #right > #checks, #right > #legend { padding:0 2px; }
 .panelHead { display:flex; align-items:center; gap:4px; min-height:32px; }
 .fieldHead { display:flex; align-items:center; gap:4px; margin:12px 0 0; font-size:13px; font-weight:500; }
-.kind { flex-direction:column; gap:3px; padding:10px 4px; background:var(--soft); }
+.kind { flex-direction:column; gap:2px; padding:7px 4px; background:var(--soft); }
+.artTop { grid-template-columns:0.8fr 1.3fr 1fr; }
 .kind .i { font-size:22px; color:var(--muted); }
 .kind.on .i { color:var(--accent); }
 .kind b { font-size:12.5px; font-weight:600; }
 .kindNote { margin:4px 0 0; }
 .aiRow { margin:6px 0 0; }
 .group { margin-top:2px; }
-.genBar { position:sticky; bottom:0; margin:auto -16px 0; padding:12px 16px 14px; background:linear-gradient(to bottom, transparent, var(--panel) 30%); }
+.genBar { position:sticky; bottom:0; margin:auto -16px 0; padding:10px 16px 12px; background:linear-gradient(to bottom, transparent, var(--panel) 30%); }
 .genBar .wide { margin:0; padding:11px; font-size:15px; }
-.drop { display:flex; align-items:center; justify-content:center; gap:8px; margin:6px 0 0; padding:14px; border:1.5px dashed var(--line); border-radius:var(--r); background:var(--soft); color:var(--muted); cursor:pointer; font-weight:400; text-align:center; }
+.drop { display:flex; align-items:center; justify-content:center; gap:8px; margin:6px 0 0; padding:10px; border:1.5px dashed var(--line); border-radius:var(--r); background:var(--soft); color:var(--muted); cursor:pointer; font-weight:400; text-align:center; }
 .drop:hover, .drop.over, #chatInput.over { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
 .drop .i { font-size:22px; }
 #widthHint:not(:empty) { margin:8px 0 0; color:var(--warn); }
@@ -271,3 +272,13 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
   input, textarea, select { font-size:16px; }
 }
 @media (max-width: 640px) { #actTable th:nth-child(2), #actTable td:nth-child(2), #actTable th:nth-child(5), #actTable td:nth-child(5) { display:none; } }
+
+/* editing an open model from the form */
+.editNote { display:flex; gap:8px; align-items:flex-start; margin:8px 0 0; padding:9px 11px; border-radius:var(--r); background:var(--accent-soft); font-size:13px; }
+.editNote .i { color:var(--accent); font-size:18px; }
+.genBar .ghost.wide { margin-top:6px; color:var(--ink); border-color:var(--line); background:var(--panel); }
+/* buttons on the canvas for the open model */
+#canvasBar { position:absolute; top:12px; right:12px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+#canvasBar button { background:var(--panel); box-shadow:0 2px 8px rgb(0 0 0 / .08); font-size:13px; padding:6px 10px; }
+#thickNote:not(:empty) { margin:6px 0 0; }
+@media (max-width: 1000px) { #canvasBar { left:12px; top:auto; bottom:12px; justify-content:center; } #canvasBar button { flex:1; padding:6px; font-size:12px; } }

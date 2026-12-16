@@ -89,22 +89,24 @@ export function publicSettings() {
   const key = s.falKey || process.env.FAL_KEY || "";
   // Never the key itself: only that one is saved and its last 4 characters, so the user can tell which one.
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
-    magnet: myMagnet(), defaults: { ...DEFAULTS, ...(s.defaults || {}) } };
+    magnet: myMagnet(), defaults: cleanDefaults(s.defaults) };
 }
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {
   model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together",
-  artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHole: 0,
+  artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHang: "none", artHole: 5,
   engine: "draft", figHeight: 80, figColor: false, figColors: 3,
 };
 const DEFAULT_CHECK = {
   model: (v) => ["opus", "sonnet"].includes(v), reviews: (v) => Number.isInteger(v) && v >= 0 && v <= 4,
   maxColors: (v) => Number.isInteger(v) && v >= 0 && v <= 4, glue: (v) => typeof v === "boolean", layout: (v) => ["together", "plates"].includes(v),
   artWidth: (v) => v >= 15 && v <= 250, artShape: (v) => ["outline", "circle", "rounded", "rect"].includes(v), artColors: (v) => Number.isInteger(v) && v >= 1 && v <= 4,
-  artMagnet: (v) => typeof v === "boolean", artHole: (v) => v >= 0 && v <= 15,
+  artMagnet: (v) => typeof v === "boolean", artHang: (v) => ["none", "tab", "inside"].includes(v), artHole: (v) => v >= 1 && v <= 15,
   engine: (v) => typeof v === "string" && /^[a-z]+$/.test(v), figHeight: (v) => v >= 10 && v <= 250, figColor: (v) => typeof v === "boolean",
   figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4,
 };
+/** Saved defaults over the app's own, dropping any value no longer allowed (an older hang hole of 0, say). */
+const cleanDefaults = (saved = {}) => ({ ...DEFAULTS, ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => DEFAULT_CHECK[k]?.(v))) });
 /** The user's magnets (disc diameter × thickness, mm): magnet pockets use them unless told otherwise. */
 export function myMagnet() {
   const m = getSettings().magnet || {};

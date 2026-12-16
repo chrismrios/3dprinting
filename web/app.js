@@ -158,7 +158,8 @@ function applySuggested(kind, s) {
   if (kind === "art") {
     set("#widthMm", s.widthMm, "Width", " mm"); set("#backing", s.backing, "Shape"); set("#style", s.style, "Top"); set("#colors", s.colors, "Colors");
     if (s.magnetDia !== undefined) { const was = $("#magnetChoice").value; setMagnet(+s.magnetDia); if ($("#magnetChoice").value !== was) changed.push(`Magnet: ${$("#magnetChoice").selectedOptions[0].textContent}`); }
-    set("#holeDia", s.holeDia, "Hang hole", " mm"); widthHint();
+    if (+s.holeDia > 0) { if ($("#hang").value === "none") { $("#hang").value = s.hang === "inside" ? "inside" : "tab"; changed.push(`Hang: ${$("#hang").selectedOptions[0].textContent}`); } set("#holeDia", s.holeDia, "Hole", " mm"); showHang(); }
+    widthHint();
   }
   if (kind === "sculpt") {
     if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine, "Quality");
@@ -182,11 +183,13 @@ function setKind(kind) {
   showPics(state.pics, $("#picList"));
   $("#pics").multiple = MAX_PICS[kind] > 1;
   updateEngine();
+  if (typeof showEditMode === "function" && $("#editNote")) showEditMode();
 }
 function updateEngine() {
   const engine = $("#engine").value, tier = state.settings?.engines?.[engine];
   const connected = !tier || state.settings?.fal, photos = state.pics.filter((p) => p.view !== "skip").length;
-  $("#engineNote").textContent = tier ? tier.note : "Free. Use a GLB, OBJ or STL you already have; the photos are kept as reference for Claude.";
+  $("#engineNote").textContent = tier ? tier.note.split(/(?<=\.)\s/)[0] : "Free: a GLB, OBJ or STL you already have.";
+  $("#engine").title = tier ? tier.note : "Use a model file you already have; the photos are kept as reference for Claude";
   $("#connectBox").hidden = connected;
   $("#importBox").hidden = engine !== "import";
   $("#perPhotoBox").hidden = !tier || tier.multi === "views" || !connected;
@@ -211,7 +214,8 @@ function updateEngine() {
   }
   const sculpt = state.kind === "sculpt";
   $("#createBtn").hidden = sculpt && !connected;
-  $("#createText").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked, color).toFixed(2)}` : "Generate";
+  const edit = typeof editing === "function" && editing();
+  $("#createText").textContent = sculpt && edit && !state.pics.length ? "Update this model (free)" : sculpt && tier ? `${edit ? "Update" : "Generate"} · about $${cost(tier, photos, $("#perPhoto").checked, color).toFixed(2)}` : edit ? "Update this model" : "Generate";
   [...$("#picList").children].forEach((span, i) => {
     span.querySelector("select")?.remove();
     if (!tagging) return;
@@ -230,18 +234,6 @@ function cost(tier, photos, perPhoto, color) {
   const runs = perPhoto && tier.multi !== "views" && photos > 1 ? photos : 1;
   const views = tier.multi === "views" && extraViews() > 0 ? (color ? tier.colorExtraViews : tier.extraViews) : 0;
   return runs * ((color ? tier.colorPrice : tier.price) + views);
-}
-
-/** fal balance (fal's own figure) and what the app has spent (fal's list prices for each run it made). */
-async function loadSpending() {
-  let s;
-  try { s = await api("spending"); } catch { return; }
-  const money = (n) => "$" + n.toFixed(2);
-  const parts = [];
-  if (s.balance !== null) parts.push(`fal balance ${money(s.balance)}`);
-  if (s.runs) parts.push(`spent here ${money(s.total)} on ${s.runs} model${s.runs === 1 ? "" : "s"} (list prices)`);
-  $("#spendLine").textContent = parts.join(" · ");
-  $("#spendLine").hidden = !parts.length;
 }
 
 /** The magnet menu fills the pocket size: none, the user's own magnets (from Settings), or a size typed in. */
@@ -278,7 +270,7 @@ function applyDefaults() {
   if (!d) return;
   const set = (id, v) => { const e = $(id); if (e.type === "checkbox") e.checked = !!v; else e.value = v; };
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
-  set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#holeDia", d.artHole);
+  set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; showMagnetChoice();
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
@@ -361,9 +353,10 @@ async function showVersion(v) {
   state.version = v;
   document.body.classList.toggle("viewing", !!v); // phone: the create form folds away while a model is open
   $("#right").hidden = !v;
+  $("#canvasBar").hidden = !v;
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; return viewer.show([]); }
+  if (!v) { $("#dims").hidden = true; showEditMode(); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -374,6 +367,7 @@ async function showVersion(v) {
     title: x.summary || x.prompt, className: x.n === v.n ? "on" : "", onclick: guard(() => showVersion(x)),
   })));
   $("#undoBtn").disabled = !v.undo;
+  loadIntoForm(state.project, v);
   $("#summary").textContent = v.summary || v.prompt || "";
   $("#reuseBtn").hidden = kind !== "design" || !v.prompt;
   // The color-change guess assumes one plate; with one plate per color Bambu's own numbers below say it.
@@ -434,7 +428,8 @@ const ADJUST = {
   relief: () => [
     ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
     ["style", "Top", [["flat", "Flat"], ["raised", "Raised design"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
-    ["magnet", "Magnet", null], ["holeDia", "Hang hole ⌀ (0 = none)", { min: 0, max: 15, step: 0.5 }],
+    ["magnet", "Magnet", null], ["hangLoop", "Hang", null], ["holeDia", "Hole ⌀ (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
+    ["baseMm", "Base thickness (mm)", { min: 0.6, max: 10, step: 0.2 }], ["colorMm", "Color layer (mm)", { min: 0.2, max: 5, step: 0.2 }],
   ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
@@ -460,6 +455,9 @@ function showAdjust(v, parts) {
       if (!choices.some(([c]) => c === now)) choices.push([now, `${dia} mm, ${depth} mm deep`]);
       opts = choices; value = now;
     }
+    if (key === "hangLoop") { opts = [["none", "None"], ["tab", "Loop on top"], ["inside", "Hole inside"]]; value = v.params?.holeDia > 0 ? v.params.hang || "inside" : "none"; }
+    if (key === "holeDia" && !(v.params?.holeDia > 0)) value = 5;
+    if (key === "holeX") value = v.params?.holeX || 0;
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -481,6 +479,7 @@ $("#adjustBtn").onclick = guard(async () => {
     const changes = {};
     for (const i of changed) {
       if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth }) }); }
+      else if (i.dataset.key === "hangLoop") Object.assign(changes, i.value === "none" ? { holeDia: 0 } : { hang: i.value, holeDia: +$('#adjustFields [data-key="holeDia"]').value || 5 });
       else changes[i.dataset.key] = i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
     }
     job = { mode: "tune", projectId: state.project.id, n: v.n, changes };
@@ -589,35 +588,84 @@ function widthHint() {
   $("#widthHint").textContent = w && w < 50 ? `At ${w} mm only bold art holds up: lines thinner than 0.35 mm can't print. Detailed pictures look best at 50 mm or more.` : "";
 }
 $("#widthMm").addEventListener("input", widthHint);
-$("#createForm").onsubmit = guard(async (event) => {
-  event.preventDefault();
-  const kind = state.kind, job = { name: $("#name").value };
+/** Is the form editing the open model? Only when one is open and the form shows its type. */
+const editing = () => !!(state.project && state.version && state.project.kind === state.kind);
+function showEditMode() {
+  const on = editing();
+  $("#editNote").hidden = !on;
+  if (on) $("#editName").textContent = `${state.project.name} v${state.version.n}`;
+  $("#formTitle").textContent = on ? "Edit model" : "New model";
+  $("#saveNewBtn").hidden = !on;
+  $("#name").placeholder = on ? `Name for a new copy: ${state.project.name} (copy)` : "Picked for you if empty";
+  if (state.kind !== "sculpt") $("#createText").textContent = on ? "Update this model" : "Generate";
+  else updateEngine();
+}
+/** Opening a model fills the form with its settings, so the form edits it. */
+function loadIntoForm(project, v) {
+  setKind(project.kind);
+  const p = v.params || {};
+  const set = (id, val) => { if (val === undefined || val === null) return; const e = $(id); if (e.type === "checkbox") e.checked = !!val; else e.value = String(val); };
+  state.pics.length = 0; showPics(state.pics, $("#picList")); // its own picture is kept on the PC; dropping one replaces it
+  $("#name").value = ""; delete $("#name").dataset.auto;
+  $("#bOut").replaceChildren(); $("#bUndo").hidden = true;
+  if (project.kind === "design") $("#prompt").value = v.prompt || "";
+  if (project.kind === "art") {
+    $("#prompt").value = "";
+    set("#widthMm", p.widthMm); set("#backing", p.backing); set("#style", p.style); set("#colors", p.colors); set("#marginMm", p.marginMm);
+    set("#baseMm", p.baseMm); set("#colorMm", p.colorMm); set("#removeBackground", p.removeBackground);
+    setMagnet(+(p.magnetDia || 0), p.magnetDepth);
+    set("#hang", p.holeDia > 0 ? p.hang || "inside" : "none"); if (p.holeDia > 0) set("#holeDia", p.holeDia); set("#holeX", p.holeX || 0);
+    showHang(); widthHint(); showThick();
+  }
+  if (project.kind === "sculpt") {
+    set("#heightMm", p.heightMm); set("#baseCutMm", p.baseCutMm);
+    if (p.colors > 1) { set("#color", true); set("#figColors", Math.max(2, p.colors)); } else set("#color", false);
+    if (v.engine && (state.settings?.engines?.[v.engine] || v.engine === "import")) set("#engine", v.engine);
+    updateEngine();
+  }
+  showEditMode();
+}
+function showHang() { $("#hangOpts").hidden = $("#hang").value === "none"; }
+function showThick() { const t = +$("#baseMm").value + +$("#colorMm").value; $("#thickNote").textContent = t ? `Total thickness ${+t.toFixed(1)} mm: the base plus the color layer${$("#magnetChoice").value !== "none" ? " (a magnet may make the base thicker)" : ""}.` : ""; }
+$("#hang").onchange = showHang;
+$("#baseMm").oninput = $("#colorMm").oninput = showThick;
+
+/** The job the form describes. asNew: a separate new model even while editing one. */
+async function formJob(asNew) {
+  const kind = state.kind, edit = editing() && !asNew, from = editing() ? { projectId: state.project.id, n: state.version.n } : null;
+  const job = { name: $("#name").value || (asNew && from ? `${state.project.name} (copy)` : ""), ...(edit && { update: true, ...from }) };
   if (kind === "design") {
     if (!$("#prompt").value.trim() && !state.pics.length) throw new Error("Describe it or add a picture");
     Object.assign(job, { mode: "cad", prompt: [$("#prompt").value.trim(), +$("#bSize").value ? `Overall size about ${+$("#bSize").value} mm.` : "", +$("#bColors").value === 1 ? "Use one color." : +$("#bColors").value ? `Use at most ${+$("#bColors").value} colors, and fewer if the object does not need them.` : ""].filter(Boolean).join("\n"), model: $("#model").value, reviews: +$("#reviews").value, glue: $("#glue").checked,
       images: await Promise.all(state.pics.map((p) => asImage(p.file))) });
   }
   if (kind === "art") {
-    if (!state.pics.length) throw new Error("Choose a picture");
-    const file = state.pics[0].file, canvas = await fileToCanvas(file, 1000);
-    const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-    const v = (id) => $(id).value;
+    if (!state.pics.length && !from) throw new Error("Choose a picture");
+    const v = (id) => $(id).value, file = state.pics[0]?.file;
+    let image = null, images = [];
+    if (file) {
+      const canvas = await fileToCanvas(file, 1000), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+      image = { width: canvas.width, height: canvas.height, rgba: base64(data) };
+      if ($("#prompt").value.trim()) images = [await asImage(file, 800)];
+    }
     Object.assign(job, {
-      mode: "relief", prompt: $("#prompt").value, model: $("#model").value,
-      images: $("#prompt").value.trim() ? [await asImage(file, 800)] : [],
+      mode: "relief", prompt: $("#prompt").value, model: $("#model").value, images, ...(!file && from && { from }),
       relief: {
-        image: { width: canvas.width, height: canvas.height, rgba: base64(data) },
+        ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
-        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), holeDia: v("#holeDia"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
+        holeDia: v("#hang") === "none" ? 0 : v("#holeDia"), hang: v("#hang") === "inside" ? "inside" : "tab", holeX: v("#holeX"),
       },
     });
-    job.name ||= niceName(file.name, `Raised art ${$("#widthMm").value} mm`);
+    job.name ||= file ? niceName(file.name, `Raised art ${v("#widthMm")} mm`) : "";
   }
   if (kind === "sculpt") {
     const engine = $("#engine").value;
     const color = engine !== "import" && $("#color").checked;
-    const sculpt = { engine, color, perPhoto: $("#perPhoto").checked, params: { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value,
-      colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1 } };
+    const params = { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value, colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1 };
+    // Editing a figure without new photos only changes its settings: free, rebuilt from the shape it has.
+    if (from && !state.pics.length && engine !== "import") return { tuneOnly: true, params, asNew, from };
+    const sculpt = { engine, color, perPhoto: $("#perPhoto").checked && !edit, params };
     if (engine === "import") {
       const f = $("#modelFile").files[0];
       if (!f) throw new Error("Choose the model file");
@@ -627,11 +675,25 @@ $("#createForm").onsubmit = guard(async (event) => {
     Object.assign(job, { mode: "sculpt", sculpt, images: await Promise.all(state.pics.map(async (p) => ({ ...(await asImage(p.file, 1024)), ...(p.view && { view: p.view }) }))) });
     job.name ||= niceName(state.pics[0]?.file.name || "", `Figure ${$("#heightMm").value} mm`);
   }
-  // The name belongs to this model only: clear it so the next one doesn't inherit it.
-  $("#name").value = ""; delete $("#name").dataset.auto;
-  const done = await run(job).finally(loadSpending);
+  return job;
+}
+async function submitForm(asNew) {
+  const job = await formJob(asNew);
+  let done;
+  if (job.tuneOnly) {
+    // A figure's settings: change this one in place, or duplicate it first for a separate copy.
+    let { projectId, n } = job.from;
+    if (job.asNew) ({ projectId, n } = await api(`projects/${projectId}/v/${n}/duplicate`, "POST", { name: $("#name").value || `${state.project.name} (copy)` }));
+    done = await run({ mode: "tune", projectId, n, changes: job.params });
+  } else {
+    if (!job.update) { $("#name").value = ""; delete $("#name").dataset.auto; } // the name belongs to the new model only
+    done = await run(job);
+  }
   await openProject(done.projectId, done.n);
-});
+  toast(job.update || (job.tuneOnly && !job.asNew) ? "Updated. Undo goes back" : "Saved as a new model");
+}
+$("#createForm").onsubmit = guard(async (event) => { event.preventDefault(); await submitForm(false); });
+$("#saveNewBtn").onclick = guard(() => submitForm(true));
 
 $("#sendBtn").onclick = guard(async () => {
   const message = $("#chatInput").value.trim();
@@ -694,6 +756,7 @@ $("#deleteVersionBtn").onclick = guard(async () => {
   else await openProject(project.id);
 });
 $("#cancelBtn").onclick = guard(() => state.job && api(`jobs/${state.job}`, "DELETE"));
+$("#closeBtn").onclick = () => $("#newBtn").click();
 $("#newBtn").onclick = guard(async () => {
   $("#createForm").reset();
   for (const list of Object.values(state.picsByKind)) list.length = 0;
@@ -804,6 +867,11 @@ const INFO = {
     return [H("p", `A round pocket in the back, under the center. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. If the piece is too thin, it's made thicker so there's plastic above the magnet.`),
       H("p", "Change your magnet size in Settings, or pick Other size for a one-off.")];
   }],
+  hang: ["Hang loops and holes", () => [
+    list("Loop on top: a rounded tab sticks out above the shape with the hole in it, so the art isn't cut. Best for ornaments", "Hole inside: punched through the shape near the top, inside the border. Best for keychains with a wide border"),
+    list("Hole size: 4 mm takes a keyring; 5 mm an ornament hook or ribbon. The ring around it is 2.5 mm wide", "Position: 0 is centered; a negative number moves it left, positive right (mm)"),
+    H("p", "On an open model, change both in Adjust or in the form and press Update: it rebuilds in seconds, free."),
+  ]],
   figColor: ["Figure colors", () => [
     H("p", "The 3D service returns the model's colors as a texture. The app reduces it to the number of colors you pick and paints those onto the shape as separate filament colors. You can change the number of colors later, free, in Adjust."),
     H("p", "Color figures print much slower than one color, because the printer changes color on most layers."),
@@ -885,7 +953,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
 });
 $("#resetDefaults").onclick = guard(async () => {
   if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
-  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHole: 0, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHang: "none", artHole: 5, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
   await api("settings", "PUT", { defaults: app });
   await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
 });
@@ -964,7 +1032,6 @@ guard(async () => {
   applyDefaults();
   guard(resumeRunning)();
   await loadLibrary();
-  loadSpending();
   if (location.hash.length > 1) await openProject(location.hash.slice(1));
   else setTab(new URLSearchParams(location.search).get("tab") || (localStorage.tab && localStorage.tab !== "create" ? localStorage.tab : "create"));
 })();

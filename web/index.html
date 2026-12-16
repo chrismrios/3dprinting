@@ -26,22 +26,20 @@
 <section id="tab-create" class="tab on">
   <aside id="left">
     <form id="createForm">
-      <div class="panelHead"><h2>New model</h2><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">refresh</span> Start over</button></div>
+      <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
+      <div id="editNote" class="editNote" hidden><span class="i">edit</span><span>Editing <b id="editName"></b> <span class="muted">· Undo goes back</span></span></div>
 
-      <div class="fieldHead"><span>What are you making?</span><button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></div>
       <div id="kinds" class="seg3">
         <button type="button" data-kind="design" class="kind on" title="Claude designs it in CAD from your words"><span class="i">architecture</span><b>Design</b></button>
         <button type="button" data-kind="art" class="kind" title="A picture becomes raised color art"><span class="i">palette</span><b>Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind" title="An image-to-3D AI sculpts a figure from photos"><span class="i">toys</span><b>Figure</b></button>
       </div>
-      <p class="muted kindNote" data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</p>
-      <p class="muted kindNote" data-for="art">Badges, magnets, keychains, coins, coasters from a picture.</p>
-      <p class="muted kindNote" data-for="sculpt">Animals, characters, figurines from 1–4 photos.</p>
+      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coins, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
 
       <label>Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
       <label class="promptLabel"><span data-for="design">Describe it</span><span data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span></span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
-        <textarea id="prompt" rows="4"></textarea></label>
+        <textarea id="prompt" rows="3"></textarea></label>
       <div class="row aiRow">
         <button type="button" id="bGo" class="ai" title="Claude Haiku turns your words into a detailed prompt (free on your plan)"><span class="i">auto_awesome</span> <span id="bGoText">Improve prompt</span></button>
         <button type="button" id="bUndo" class="ghost" hidden title="Put your own words back"><span class="i">undo</span> Undo</button>
@@ -70,19 +68,22 @@
       </div>
 
       <div data-for="art" class="group">
-        <div class="grid2"><label>Width (mm)<input id="widthMm" type="number" value="50" min="15" max="250" title="Overall width of the art"></label>
-          <label>Shape<select id="backing" title="The outline of the finished piece"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label></div>
-        <div class="grid3"><label><span class="lab">Magnet <button type="button" class="info" data-info="magnet" title="How magnet pockets work"><span class="i">info</span></button></span><select id="magnetChoice" title="A pocket in the back for a magnet"><option value="none">None</option><option value="mine">My magnets</option><option value="other">Other size</option></select></label>
-          <label>Hang hole ⌀<input id="holeDia" type="number" value="0" step="0.5" min="0" title="Hole for a keyring or string, in mm. 0 = none"></label>
+        <div class="grid3 artTop"><label>Width (mm)<input id="widthMm" type="number" value="50" min="15" max="250" title="Overall width of the art"></label>
+          <label>Shape<select id="backing" title="The outline of the finished piece"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
           <label>Colors<select id="colors" title="The most colors the picture is reduced to"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
+        <div class="grid2"><label><span class="lab">Magnet <button type="button" class="info" data-info="magnet" title="How magnet pockets work"><span class="i">info</span></button></span><select id="magnetChoice" title="A pocket in the back for a magnet"><option value="none">None</option><option value="mine">My magnets</option><option value="other">Other size</option></select></label>
+          <label><span class="lab">Hang <button type="button" class="info" data-info="hang" title="Hang loops and holes"><span class="i">info</span></button></span><select id="hang" title="A loop or hole to hang it by"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label></div>
+        <div class="grid2" id="hangOpts" hidden><label>Hole ⌀ (mm)<input id="holeDia" type="number" value="5" step="0.5" min="1" max="15" title="4 mm takes a keyring, 5 mm an ornament hook or ribbon"></label>
+          <label>Position (mm)<input id="holeX" type="number" value="0" step="1" title="0 = centered. Negative moves it left, positive right"></label></div>
         <div class="grid2" id="magnetCustom" hidden><label>Magnet ⌀ (mm)<input id="magnetDia" type="number" value="0" step="0.5" min="0"></label>
           <label>Pocket depth (mm)<input id="magnetDepth" type="number" value="3" step="0.1" min="0"></label></div>
         <p class="muted" id="widthHint"></p>
         <details><summary>More options</summary>
           <div class="grid2"><label>Top<select id="style" title="Flat: colors level with each other. Raised: the design stands up from the body"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
             <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0" title="Plain rim around the art"></label></div>
-          <div class="grid2"><label>Body (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6" title="Thickness of the base under the colors"></label>
-            <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2" title="Thickness of the colored top layer"></label></div>
+          <div class="grid2"><label>Base thickness (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6" title="The solid base under the colors"></label>
+            <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2" title="The colored layer on top of the base"></label></div>
+          <p class="muted" id="thickNote"></p>
           <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background</label>
         </details>
       </div>
@@ -90,28 +91,34 @@
       <div data-for="sculpt" class="group">
         <label><span class="lab">Quality and price <button type="button" class="info" data-info="tiers" title="Compare the quality tiers"><span class="i">info</span></button></span><select id="engine" title="Which image-to-3D service sculpts it"></select></label>
         <p class="muted" id="engineNote"></p>
-        <p class="spend" id="spendLine" hidden></p>
         <div id="connectBox" class="connect">
           <p><b>Connect the 3D service</b>: add your fal.ai key once in Settings. Then photos go from here and the model comes back to refine and print.</p>
           <button type="button" id="connectGo" class="primary"><span class="i">key</span> Add key in Settings</button>
         </div>
         <div id="importBox"><label>Model file (GLB, OBJ or STL)<input id="modelFile" type="file" accept=".glb,.obj,.stl"></label></div>
-        <div id="colorBox">
-          <label class="check"><input id="color" type="checkbox"> <span>Color it from the model's own colors <span class="muted" id="colorCost"></span></span> <button type="button" class="info" data-info="figColor" title="How figure colors work"><span class="i">info</span></button></label>
-          <label id="figColorsBox">Number of colors<select id="figColors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2 (fastest, least waste)</option></select></label>
-        </div>
-        <div class="grid2"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250" title="Height of the finished figure"></label>
-          <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0" title="Slices this much off the bottom so it stands flat"></label></div>
-        <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
+        <div class="grid2"><label>Height (mm)<input id="heightMm" type="number" value="80" min="10" max="250" title="How tall the figure stands, base to top"></label>
+          <label id="figColorsBox">Colors<select id="figColors" title="Up to this many filament colors"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2 (fastest)</option></select></label></div>
+        <div id="colorBox"><label class="check"><input id="color" type="checkbox"> <span>Color it from the model's colors <span class="muted" id="colorCost"></span></span> <button type="button" class="info" data-info="figColor" title="How figure colors work"><span class="i">info</span></button></label></div>
+        <details><summary>More options</summary>
+          <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0" title="Slices this much off the bottom so it stands flat"></label>
+          <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
+        </details>
       </div>
 
-      <div class="genBar"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button></div>
+      <div class="genBar"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button>
+        <button type="button" class="wide ghost" id="saveNewBtn" hidden title="Make a separate new model with these settings; the open one stays as it is"><span class="i">content_copy</span> Save as new model</button></div>
     </form>
   </aside>
 
   <section id="stage">
     <div id="viewer"></div>
     <div id="dims" hidden></div>
+    <div id="canvasBar" hidden>
+      <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
+      <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>
+      <button id="dupBtn" title="Duplicate: a separate new model from this version"><span class="i">content_copy</span> Duplicate</button>
+      <button id="closeBtn" title="Close this model and start a new one"><span class="i">add</span> New</button>
+    </div>
     <div id="progress" hidden>
       <div class="row"><span class="spinner"></span><b id="status" style="flex:1"></b><span id="elapsed" class="muted"></span><button id="cancelBtn" class="ghost"><span class="i">close</span> Cancel</button></div>
       <ol id="steps"></ol>
@@ -123,13 +130,10 @@
   <aside id="right" hidden>
     <div class="panelHead"><h2 id="title"></h2>
       <button id="renameBtn" class="icon" title="Rename"><span class="i">edit</span></button>
-      <button id="dupBtn" class="icon" title="Duplicate: a separate new model from this version, to change without touching this one"><span class="i">content_copy</span></button>
       <button id="deleteBtn" class="icon danger" title="Delete the whole model"><span class="i">delete</span></button></div>
     <div id="versions"></div>
-    <div class="row small" id="versionActions">
-      <button id="undoBtn" title="Undo the last chat change"><span class="i">undo</span> Undo</button>
-      <button id="copyBtn" title="Keep this state as its own version of this model; chat then refines the new one"><span class="i">layers</span> Save version</button>
-      <button id="deleteVersionBtn" title="Delete only this version"><span class="i">delete</span> Version</button>
+    <div class="row small" id="versionActions"><span class="muted grow">Versions are snapshots you saved.</span>
+      <button id="deleteVersionBtn" title="Delete only this version"><span class="i">delete</span> Delete version</button>
     </div>
     <p id="summary"></p>
     <button id="reuseBtn" class="wide" hidden title="Put this design's prompt and settings in the form to edit and generate a fresh model"><span class="i">edit</span> New from this prompt</button>
@@ -162,7 +166,7 @@
         <label class="attach" title="Attach pictures (or drop them on the box)"><span class="i">attach_file</span><input id="chatFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
         <button id="sendBtn" class="primary" style="flex:1"><span class="i">send</span> Send</button>
       </div>
-      <p class="muted">Changes refine this version in place. Undo steps back; Save version keeps one you like; Duplicate (top) makes a separate model.</p>
+      <p class="muted">Changes refine this version in place. Undo steps back; Save version keeps one you like.</p>
     </div>
 
     <details class="card"><summary><span class="i">star</span> Test &amp; rate</summary>
@@ -231,8 +235,9 @@
       <div class="grid2"><label>Width (mm)<input type="number" data-def="artWidth" data-num min="15" max="250"></label>
         <label>Colors<select data-def="artColors" data-num><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
       <label>Shape<select data-def="artShape"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
-      <div class="grid2"><label>Hang hole ⌀ (mm)<input type="number" data-def="artHole" data-num min="0" max="15" step="0.5"></label>
-        <label class="check" style="align-self:end"><input type="checkbox" data-def="artMagnet"> Add my magnets</label></div>
+      <div class="grid2"><label>Hang<select data-def="artHang"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label>
+        <label>Hole ⌀ (mm)<input type="number" data-def="artHole" data-num min="1" max="15" step="0.5"></label></div>
+      <label class="check"><input type="checkbox" data-def="artMagnet"> Add my magnets</label>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">toys</span> Figure defaults</div>
