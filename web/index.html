@@ -18,7 +18,6 @@
     <button data-tab="activity" title="Every Claude and fal.ai call: when, how long, what it cost"><span class="i">receipt_long</span><span>Activity</span></button>
     <button data-tab="settings" title="Your defaults, magnets, printer and keys"><span class="i">settings</span><span>Settings</span></button>
   </nav>
-  <span class="printer muted" title="The printer every model is set up for"><span class="i">print</span> P2S · 4-color AMS</span>
 </header>
 
 <main>
@@ -34,12 +33,12 @@
         <button type="button" data-kind="art" class="kind" title="A picture becomes raised color art"><span class="i">palette</span><b>Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind" title="An image-to-3D AI sculpts a figure from photos"><span class="i">toys</span><b>Figure</b></button>
       </div>
-      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coins, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
+      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
 
       <label>Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
       <label class="promptLabel"><span data-for="design">Describe it</span><span data-for="art">Describe it <span class="muted">(optional; Claude sets the options)</span></span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
-        <textarea id="prompt" rows="3"></textarea></label>
+        <textarea id="prompt" rows="2"></textarea></label>
       <div class="row aiRow">
         <button type="button" id="bGo" class="ai" title="Claude Haiku turns your words into a detailed prompt (free on your plan)"><span class="i">auto_awesome</span> <span id="bGoText">Improve prompt</span></button>
         <button type="button" id="bUndo" class="ghost" hidden title="Put your own words back"><span class="i">undo</span> Undo</button>
@@ -72,11 +71,12 @@
           <label>Shape<select id="backing" title="The outline of the finished piece"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
           <label>Colors<select id="colors" title="The most colors the picture is reduced to"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
         <div class="grid2"><label><span class="lab">Magnet <button type="button" class="info" data-info="magnet" title="How magnet pockets work"><span class="i">info</span></button></span><select id="magnetChoice" title="A pocket in the back for a magnet"><option value="none">None</option><option value="mine">My magnets</option><option value="other">Other size</option></select></label>
-          <label><span class="lab">Hang <button type="button" class="info" data-info="hang" title="Hang loops and holes"><span class="i">info</span></button></span><select id="hang" title="A loop or hole to hang it by"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label></div>
-        <div class="grid2" id="hangOpts" hidden><label>Hole ⌀ (mm)<input id="holeDia" type="number" value="5" step="0.5" min="1" max="15" title="4 mm takes a keyring, 5 mm an ornament hook or ribbon"></label>
-          <label>Position (mm)<input id="holeX" type="number" value="0" step="1" title="0 = centered. Negative moves it left, positive right"></label></div>
-        <div class="grid2" id="magnetCustom" hidden><label>Magnet ⌀ (mm)<input id="magnetDia" type="number" value="0" step="0.5" min="0"></label>
-          <label>Pocket depth (mm)<input id="magnetDepth" type="number" value="3" step="0.1" min="0"></label></div>
+          <label id="magnetCountBox">How many<select id="magnetCount" title="Magnet pockets, spread evenly over the back. 2 or more keep a bigger piece from turning"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option></select></label></div>
+        <div class="grid2" id="magnetCustom" hidden><label>Magnet size (mm)<input id="magnetDia" type="number" value="0" step="0.5" min="0" title="The magnet's diameter"></label>
+          <label>Pocket depth (mm)<input id="magnetDepth" type="number" value="3" step="0.1" min="0" title="The magnet's thickness plus 0.2 mm"></label></div>
+        <div class="grid3 hangRow"><label><span class="lab">Hang <button type="button" class="info" data-info="hang" title="Hang loops and holes"><span class="i">info</span></button></span><select id="hang" title="A loop or hole to hang it by"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label>
+          <label class="hangOpt">Hole size (mm)<input id="holeDia" type="number" value="5" step="0.5" min="1" max="15" title="4 mm takes a keyring, 5 mm an ornament hook or ribbon"></label>
+          <label class="hangOpt">Position (mm)<input id="holeX" type="number" value="0" step="1" title="0 = centered. Negative moves it left, positive right"></label></div>
         <p class="muted" id="widthHint"></p>
         <details><summary>More options</summary>
           <div class="grid2"><label>Top<select id="style" title="Flat: colors level with each other. Raised: the design stands up from the body"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
@@ -228,7 +228,7 @@
       <label>Render reviews<select data-def="reviews" data-num><option value="0">0 · off (fastest)</option><option value="1">1</option><option value="2">2 (recommended)</option><option value="3">3</option><option value="4">4 (slowest)</option></select></label>
       <label>Max colors<select data-def="maxColors" data-num><option value="0">Up to 4 (as needed)</option><option value="3">Up to 3</option><option value="2">Up to 2</option><option value="1">1 color</option></select></label>
       <label>Pieces print<select data-def="layout"><option value="together">Together, one plate</option><option value="plates">One plate per color</option></select></label>
-      <label class="check"><input type="checkbox" data-def="glue"> Glue-together pieces on by default</label>
+      <label>Glue-together pieces<select data-def="glue" data-bool><option value="false">Off</option><option value="true">On</option></select></label>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">palette</span> Raised art defaults</div>
@@ -236,24 +236,25 @@
         <label>Colors<select data-def="artColors" data-num><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
       <label>Shape<select data-def="artShape"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
       <div class="grid2"><label>Hang<select data-def="artHang"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label>
-        <label>Hole ⌀ (mm)<input type="number" data-def="artHole" data-num min="1" max="15" step="0.5"></label></div>
-      <label class="check"><input type="checkbox" data-def="artMagnet"> Add my magnets</label>
+        <label>Hole size (mm)<input type="number" data-def="artHole" data-num min="1" max="15" step="0.5"></label></div>
+      <div class="grid2"><label>Magnets<select data-def="artMagnet" data-bool><option value="false">None</option><option value="true">My magnets</option></select></label>
+        <label>How many<select data-def="artMagnetCount" data-num><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option></select></label></div>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">toys</span> Figure defaults</div>
       <label>Quality and price<select data-def="engine" id="defEngine"></select></label>
-      <div class="grid2"><label>Height (mm)<input type="number" data-def="figHeight" data-num min="10" max="250"></label>
+      <label>Height (mm)<input type="number" data-def="figHeight" data-num min="10" max="250" title="How tall the figure stands, base to top"></label>
+      <div class="grid2"><label>Color<select data-def="figColor" data-bool><option value="false">One color</option><option value="true">From the model</option></select></label>
         <label>Number of colors<select data-def="figColors" data-num><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option></select></label></div>
-      <label class="check"><input type="checkbox" data-def="figColor"> Color figures by default</label>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">extension</span> My magnets</div>
-      <p class="muted">Disc size. Magnet pockets in art and designs use these unless you pick another size.</p>
       <div class="grid2"><label>Diameter (mm)<input id="magDia" type="number" step="0.5" min="2" max="60"></label><label>Thickness (mm)<input id="magThick" type="number" step="0.5" min="0.5" max="10"></label></div>
+      <p class="muted">Pockets for these are 0.3 mm wider and 0.2 mm deeper than the magnet, so it sits flush with room for glue. Used by raised art and designs unless you pick another size.</p>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">print</span> Printer and slicer</div>
-      <label>Bambu Studio path<input id="bambuPath"></label>
+      <label>Bambu Studio path<input id="bambuPath" title="Used to slice for print times and to send to the printer"></label>
       <p class="muted" id="connectState"></p>
     </div>
     <div class="card">

@@ -618,3 +618,15 @@ test("raised art: a hang loop sits above the art in the rim's color, and can mov
   const old = buildRelief(image, { widthMm: 50, holeDia: 4 });
   assert.ok(old.checks.some((c) => /inside the top/.test(c.text)));
 });
+
+test("raised art: 1–6 magnet pockets spread evenly inside the shape, with a wall round each", () => {
+  const N = 200, rgba = Buffer.alloc(N * N * 4, 255);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (Math.hypot(x - 100, y - 100) < 95) rgba.set([60, 40, 20, 255], (y * N + x) * 4);
+  const image = { width: N, height: N, rgba: rgba.toString("base64") };
+  for (const n of [1, 2, 3, 4, 6]) {
+    const r = buildRelief(image, { widthMm: 60, magnetDia: 6, magnetDepth: 2.2, magnetCount: n });
+    assert.deepEqual(fails(r), []);
+    assert.ok(r.checks.some((c) => (n === 1 ? /^Magnet pocket 6\.3 mm wide/ : new RegExp(`^${n} magnet pockets 6\\.3 mm wide`)).test(c.text)), JSON.stringify(r.checks));
+  }
+  assert.throws(() => buildRelief(image, { widthMm: 20, magnetDia: 6, magnetDepth: 2.2, magnetCount: 6 }), /magnets don't fit/);
+});

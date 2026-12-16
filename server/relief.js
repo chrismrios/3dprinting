@@ -178,6 +178,7 @@ export const RELIEF_PARAMS = {
   holeX: "moves the hang hole left (negative) or right (positive) of the center, in mm; 0 = centered",
   magnetDia: "magnet pocket diameter in mm, 0 = none",
   magnetDepth: "magnet pocket depth in mm",
+  magnetCount: "how many magnet pockets, 1-6, spread evenly (2 or more hold larger pieces straight)",
   colors: "maximum colors, 1-4",
   removeBackground: "true to cut away the plain background around the artwork",
 };
@@ -198,6 +199,7 @@ export function reliefParams(opts = {}) {
     holeX: clamp(opts.holeX, -120, 120, 0),
     magnetDia: clamp(opts.magnetDia, 0, 60, 0),
     magnetDepth: clamp(opts.magnetDepth, 0, 8, 3),
+    magnetCount: Math.round(clamp(opts.magnetCount, 1, 6, 1)),
     colors: Math.round(clamp(opts.colors, 1, MAX_FILAMENTS, MAX_FILAMENTS)),
     removeBackground: opts.removeBackground ?? opts.removeWhite ?? true,
   };
@@ -294,7 +296,7 @@ export function buildRelief(image, input) {
   const bodyColor = raised && backing === "outline" ? count.indexOf(Math.max(...count)) : rimCount.indexOf(Math.max(...rimCount));
 
   if (magnetDia > 0 && magnetDepth > 0) baseMm = Math.max(baseMm, magnetDepth + 1);
-  const settings = { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, size: [w * cell, h * cell] };
+  const settings = { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount: opts.magnetCount, size: [w * cell, h * cell] };
 
   // Each border may move up to the tolerance; below half a cell, two borders one cell apart cannot cross.
   // If something still goes wrong, the exact pixel outline is always valid.
@@ -375,19 +377,46 @@ function punchHole(labels, w, h, cell, holeDia, holeX, notes) {
   throw new Error("no room for the hang hole; use a backing shape or a smaller hole");
 }
 
-function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, size }, notes) {
+/** Where n magnet pockets go: inside the biggest shape, spread as far apart as fits with a wall of plastic round
+ *  each (1 in the middle; 2 side by side; 3 in a triangle; 4 in a square; 5–6 in a ring). */
+const MAGNET_WALL = 1.5;
+export function magnetSpots(outline, n, r) {
+  const area = (l) => Math.abs(l.reduce((a, [x, y], i) => { const [x2, y2] = l[(i + 1) % l.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
+  const main = outline.reduce((a, b) => (area(b.outer) > area(a.outer) ? b : a));
+  const xs = main.outer.map((p) => p[0]), ys = main.outer.map((p) => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const fits = (pts) => pts.every(([x, y]) => { const ring = circle(x, y, r + MAGNET_WALL, 48); return ring.every((p) => inside(p, main.outer)) && main.holes.every((h) => !ring.some((p) => inside(p, h))); });
+  const layout = (d) => {
+    if (n === 1) return [[cx, cy]];
+    if (n === 2) return [[cx - d, cy], [cx + d, cy]];
+    if (n === 4) return [[cx - d, cy - d], [cx + d, cy - d], [cx - d, cy + d], [cx + d, cy + d]];
+    return Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n; return [cx + d * Math.cos(a), cy + d * Math.sin(a)]; });
+  };
+  if (n === 1) { if (fits(layout(0))) return layout(0); throw new Error("the magnet doesn't fit inside the shape; make it bigger or use a smaller magnet"); }
+  // Pockets at least 2 mm apart; as far out as still leaves the wall, but not past 60% of the way to the edge.
+  const min = (r + 1) / (n === 4 ? 1 : Math.sin(Math.PI / n)), max = 0.6 * Math.min(Math.max(...xs) - cx, Math.max(...ys) - cy);
+  for (let d = max; d >= min; d -= 0.25) if (fits(layout(d))) return layout(d);
+  throw new Error(`${n} magnets don't fit inside the shape at this size; use fewer magnets or make it bigger`);
+}
+
+function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount = 1 }, notes) {
   const toMm = (loops) => loops.map((l) => l.map(([x, y]) => [+(x * cell).toFixed(4), +(y * cell).toFixed(4)]));
   const outline = nestOriented(toMm(borders.loops((a, b) => (a !== OUT && b === OUT ? 1 : a === OUT && b !== OUT ? -1 : 0))));
 
   const parts = [];
   const body = { positions: [], triangles: [] };
   if (magnetDia > 0 && magnetDepth > 0) {
-    const cx = size[0] / 2, cy = size[1] / 2, pocket = circle(cx, cy, magnetDia / 2 + 0.15, 72);
-    const host = outline.find((s) => pocket.every((p) => inside(p, s.outer)) && s.holes.every((hole) => !pocket.some((p) => inside(p, hole))));
-    if (!host) throw new Error("the magnet pocket does not fit inside the shape; use a smaller magnet");
-    extrudeShapes(outline.map((s) => (s === host ? { outer: s.outer, holes: [...s.holes, pocket] } : s)), 0, magnetDepth, body);
+    const r = magnetDia / 2 + 0.15, spots = magnetSpots(outline, magnetCount, r);
+    const pockets = new Map(); // shape → its pockets
+    for (const [x, y] of spots) {
+      const ring = circle(x, y, r + MAGNET_WALL, 48);
+      const host = outline.find((s) => ring.every((p) => inside(p, s.outer)) && s.holes.every((hole) => !ring.some((p) => inside(p, hole))));
+      pockets.set(host, [...(pockets.get(host) || []), circle(x, y, r, 72)]);
+    }
+    extrudeShapes(outline.map((s) => (pockets.has(s) ? { outer: s.outer, holes: [...s.holes, ...pockets.get(s)] } : s)), 0, magnetDepth, body);
     extrudeShapes(outline, magnetDepth, baseMm, body);
-    notes.push({ level: "ok", text: `Magnet pocket ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep under the centre; glue the magnet in` });
+    const n = spots.length;
+    notes.push({ level: "ok", text: `${n === 1 ? "Magnet pocket" : `${n} magnet pockets`} ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep in the back${n === 1 ? ", under the center" : ", spread evenly"}, with ${(baseMm - magnetDepth).toFixed(1)} mm of plastic above; glue the magnet${n > 1 ? "s" : ""} in` });
   } else extrudeShapes(outline, 0, baseMm, body);
   parts.push({ name: "body", color: hex(colors[bodyColor]), ...body });
 

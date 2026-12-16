@@ -158,6 +158,7 @@ function applySuggested(kind, s) {
   if (kind === "art") {
     set("#widthMm", s.widthMm, "Width", " mm"); set("#backing", s.backing, "Shape"); set("#style", s.style, "Top"); set("#colors", s.colors, "Colors");
     if (s.magnetDia !== undefined) { const was = $("#magnetChoice").value; setMagnet(+s.magnetDia); if ($("#magnetChoice").value !== was) changed.push(`Magnet: ${$("#magnetChoice").selectedOptions[0].textContent}`); }
+    if (s.magnetCount > 1 && +s.magnetDia) { $("#magnetCount").value = String([1, 2, 3, 4, 6].reduce((b, n) => (Math.abs(n - s.magnetCount) < Math.abs(b - s.magnetCount) ? n : b))); changed.push(`Magnets: ${$("#magnetCount").value}`); }
     if (+s.holeDia > 0) { if ($("#hang").value === "none") { $("#hang").value = s.hang === "inside" ? "inside" : "tab"; changed.push(`Hang: ${$("#hang").selectedOptions[0].textContent}`); } set("#holeDia", s.holeDia, "Hole", " mm"); showHang(); }
     widthHint();
   }
@@ -241,6 +242,7 @@ const mine = () => state.settings?.magnet || { dia: 6, thick: 2 };
 function showMagnetChoice() {
   const m = mine(), choice = $("#magnetChoice").value;
   $("#magnetChoice").options[1].textContent = `My magnets (${m.dia} × ${m.thick} mm)`;
+  $("#magnetCountBox").style.visibility = choice === "none" ? "hidden" : "";
   $("#magnetCustom").hidden = choice !== "other";
   if (choice === "none") $("#magnetDia").value = 0;
   if (choice === "mine") { $("#magnetDia").value = m.dia; $("#magnetDepth").value = +(m.thick + 0.2).toFixed(1); }
@@ -271,7 +273,7 @@ function applyDefaults() {
   const set = (id, v) => { const e = $(id); if (e.type === "checkbox") e.checked = !!v; else e.value = v; };
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
   set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
-  $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; showMagnetChoice();
+  $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
   showReviews(); widthHint(); updateEngine();
@@ -428,7 +430,7 @@ const ADJUST = {
   relief: () => [
     ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
     ["style", "Top", [["flat", "Flat"], ["raised", "Raised design"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
-    ["magnet", "Magnet", null], ["hangLoop", "Hang", null], ["holeDia", "Hole ⌀ (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
+    ["magnet", "Magnet", null], ["magnetCount", "How many magnets", null], ["hangLoop", "Hang", null], ["holeDia", "Hole size (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
     ["baseMm", "Base thickness (mm)", { min: 0.6, max: 10, step: 0.2 }], ["colorMm", "Color layer (mm)", { min: 0.2, max: 5, step: 0.2 }],
   ],
   sculpt: (painted) => [
@@ -458,6 +460,7 @@ function showAdjust(v, parts) {
     if (key === "hangLoop") { opts = [["none", "None"], ["tab", "Loop on top"], ["inside", "Hole inside"]]; value = v.params?.holeDia > 0 ? v.params.hang || "inside" : "none"; }
     if (key === "holeDia" && !(v.params?.holeDia > 0)) value = 5;
     if (key === "holeX") value = v.params?.holeX || 0;
+    if (key === "magnetCount") { opts = [1, 2, 3, 4, 6].map((n) => [String(n), String(n)]); value = v.params?.magnetCount || 1; }
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -478,7 +481,7 @@ $("#adjustBtn").onclick = guard(async () => {
   } else {
     const changes = {};
     for (const i of changed) {
-      if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth }) }); }
+      if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth, magnetCount: +$('#adjustFields [data-key="magnetCount"]').value || 1 }) }); }
       else if (i.dataset.key === "hangLoop") Object.assign(changes, i.value === "none" ? { holeDia: 0 } : { hang: i.value, holeDia: +$('#adjustFields [data-key="holeDia"]').value || 5 });
       else changes[i.dataset.key] = i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
     }
@@ -613,7 +616,7 @@ function loadIntoForm(project, v) {
     $("#prompt").value = "";
     set("#widthMm", p.widthMm); set("#backing", p.backing); set("#style", p.style); set("#colors", p.colors); set("#marginMm", p.marginMm);
     set("#baseMm", p.baseMm); set("#colorMm", p.colorMm); set("#removeBackground", p.removeBackground);
-    setMagnet(+(p.magnetDia || 0), p.magnetDepth);
+    setMagnet(+(p.magnetDia || 0), p.magnetDepth); set("#magnetCount", String(p.magnetCount || 1));
     set("#hang", p.holeDia > 0 ? p.hang || "inside" : "none"); if (p.holeDia > 0) set("#holeDia", p.holeDia); set("#holeX", p.holeX || 0);
     showHang(); widthHint(); showThick();
   }
@@ -625,7 +628,7 @@ function loadIntoForm(project, v) {
   }
   showEditMode();
 }
-function showHang() { $("#hangOpts").hidden = $("#hang").value === "none"; }
+function showHang() { for (const e of document.querySelectorAll(".hangOpt")) e.style.visibility = $("#hang").value === "none" ? "hidden" : ""; }
 function showThick() { const t = +$("#baseMm").value + +$("#colorMm").value; $("#thickNote").textContent = t ? `Total thickness ${+t.toFixed(1)} mm: the base plus the color layer${$("#magnetChoice").value !== "none" ? " (a magnet may make the base thicker)" : ""}.` : ""; }
 $("#hang").onchange = showHang;
 $("#baseMm").oninput = $("#colorMm").oninput = showThick;
@@ -653,7 +656,7 @@ async function formJob(asNew) {
       relief: {
         ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
-        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
         holeDia: v("#hang") === "none" ? 0 : v("#holeDia"), hang: v("#hang") === "inside" ? "inside" : "tab", holeX: v("#holeX"),
       },
     });
@@ -864,7 +867,7 @@ const INFO = {
   ]],
   magnet: ["Magnet pockets", () => {
     const m = mine();
-    return [H("p", `A round pocket in the back, under the center. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. If the piece is too thin, it's made thicker so there's plastic above the magnet.`),
+    return [H("p", `Round pockets in the back: 1 under the center, or 2–6 spread evenly (2 or more keep a bigger piece from turning or sliding), each with at least 1.5 mm of plastic around it. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. If the piece is too thin, it's made thicker so there's plastic above the magnet.`),
       H("p", "Change your magnet size in Settings, or pick Other size for a one-off.")];
   }],
   hang: ["Hang loops and holes", () => [
@@ -943,7 +946,7 @@ $("#falRemove").onclick = guard(async () => {
 $("#settingsForm").onsubmit = guard(async (e) => {
   e.preventDefault();
   const defaults = {};
-  for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "num" in el.dataset ? +el.value : el.value;
+  for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "bool" in el.dataset ? el.value === "true" : "num" in el.dataset ? +el.value : el.value;
   const key = $("#falKey").value.trim();
   await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, ...(key && { falKey: key }) });
   await loadSettings();
@@ -953,7 +956,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
 });
 $("#resetDefaults").onclick = guard(async () => {
   if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
-  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHang: "none", artHole: 5, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
   await api("settings", "PUT", { defaults: app });
   await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
 });

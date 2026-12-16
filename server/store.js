@@ -94,14 +94,14 @@ export function publicSettings() {
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {
   model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together",
-  artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHang: "none", artHole: 5,
+  artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5,
   engine: "draft", figHeight: 80, figColor: false, figColors: 3,
 };
 const DEFAULT_CHECK = {
   model: (v) => ["opus", "sonnet"].includes(v), reviews: (v) => Number.isInteger(v) && v >= 0 && v <= 4,
   maxColors: (v) => Number.isInteger(v) && v >= 0 && v <= 4, glue: (v) => typeof v === "boolean", layout: (v) => ["together", "plates"].includes(v),
   artWidth: (v) => v >= 15 && v <= 250, artShape: (v) => ["outline", "circle", "rounded", "rect"].includes(v), artColors: (v) => Number.isInteger(v) && v >= 1 && v <= 4,
-  artMagnet: (v) => typeof v === "boolean", artHang: (v) => ["none", "tab", "inside"].includes(v), artHole: (v) => v >= 1 && v <= 15,
+  artMagnet: (v) => typeof v === "boolean", artMagnetCount: (v) => [1, 2, 3, 4, 6].includes(v), artHang: (v) => ["none", "tab", "inside"].includes(v), artHole: (v) => v >= 1 && v <= 15,
   engine: (v) => typeof v === "string" && /^[a-z]+$/.test(v), figHeight: (v) => v >= 10 && v <= 250, figColor: (v) => typeof v === "boolean",
   figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4,
 };

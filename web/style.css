@@ -76,7 +76,6 @@ header.top { display:flex; align-items:center; gap:18px; padding:0 16px; height:
 #tabs button.on { color:var(--ink); border-bottom-color:var(--accent); box-shadow:none; background:none; }
 #tabs .count { background:var(--soft); border-radius:10px; padding:1px 7px; font-size:11px; color:var(--muted); }
 #tabs .count:empty { display:none; }
-.printer { margin-left:auto; display:flex; align-items:center; gap:4px; }
 main { flex:1; min-height:0; position:relative; }
 .tab { display:none; }
 .tab.on { display:grid; }
@@ -219,8 +218,11 @@ td .sub { font-size:12px; color:var(--muted); }
 .paid { font-weight:600; }
 
 /* ---------- settings ---------- */
-.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; align-items:start; }
-.cards .card { margin:0; }
+.cards { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:14px; align-items:stretch; max-width:1200px; }
+.cards .card { margin:0; display:flex; flex-direction:column; }
+.cards .card > label:first-of-type, .cards .card > .grid2:first-of-type { margin-top:4px; }
+@media (max-width: 1000px) { .cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.hangRow { grid-template-columns:1.3fr 1fr 1fr; }
 .cards .card .muted { margin:4px 0 0; }
 .keyRow { display:flex; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
 .keyRow:last-of-type { border-bottom:0; }
@@ -245,7 +247,7 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--panel); padding:10px 16px; border-radius:var(--r); max-width:80vw; z-index:5; box-shadow:0 6px 20px rgb(0 0 0 / .2); }
 
 /* ---------- smaller screens ---------- */
-@media (max-width: 1250px) { #tab-create { grid-template-columns:330px minmax(0, 1fr) 340px; } #tab-create:has(> #right[hidden]) { grid-template-columns:330px minmax(0, 1fr); } .printer { display:none; } }
+@media (max-width: 1250px) { #tab-create { grid-template-columns:330px minmax(0, 1fr) 340px; } #tab-create:has(> #right[hidden]) { grid-template-columns:330px minmax(0, 1fr); } }
 @media (max-width: 1000px) {
   body { height:auto; min-height:100vh; }
   header.top { gap:8px; padding:0 8px; height:auto; flex-wrap:wrap; }

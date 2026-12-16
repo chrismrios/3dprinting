@@ -27,7 +27,7 @@ What prints well: flat vector art like an enamel pin or sticker; ${count} plus a
 no gradients, shading, glow, texture, noise or photo detail; every line, gap and letter stroke ${thin}; bold, chunky shapes; at most 2-3 short words of text, large and bold;
 centered on a square canvas with even margins; strong contrast between neighbouring colors.
 JSON fields: "name" (2-4 words), "prompt" (one paragraph for Gemini, naming each color), "settings" (for the app:
-"widthMm" number${sizeMm ? ` (${sizeMm})` : ""}, "backing" one of outline|circle|rounded|rect, "style" flat|raised, "colors" the number of colors, "magnetDia" mm or 0,
+"widthMm" number${sizeMm ? ` (${sizeMm})` : ""}, "backing" one of outline|circle|rounded|rect, "style" flat|raised, "colors" the number of colors, "magnetDia" mm or 0, "magnetCount" 1-6 (2 or more for pieces over about 70 mm),
 "holeDia" mm or 0 — a keychain gets a 4 mm hole, a fridge magnet magnetDia ${myMagnet().dia} (the user's ${myMagnet().dia} × ${myMagnet().thick} mm magnets) unless the user says otherwise),
 "tips" (up to 3 short strings).`;
   }
