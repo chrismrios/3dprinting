@@ -629,4 +629,10 @@ test("raised art: 1–6 magnet pockets spread evenly inside the shape, with a wa
     assert.ok(r.checks.some((c) => (n === 1 ? /^Magnet pocket 6\.3 mm wide/ : new RegExp(`^${n} magnet pockets 6\\.3 mm wide`)).test(c.text)), JSON.stringify(r.checks));
   }
   assert.throws(() => buildRelief(image, { widthMm: 20, magnetDia: 6, magnetDepth: 2.2, magnetCount: 6 }), /magnets don't fit/);
+  // Even spacing: the gap to the edge matches the gap between magnets; a deep pocket thickens the base.
+  const four = buildRelief(image, { widthMm: 60, magnetDia: 6, magnetDepth: 2.2, magnetCount: 4 }).checks.find((c) => /magnet pockets/.test(c.text)).text;
+  const [, edge, apart] = four.match(/([\d.]+) mm or more from the edge and ([\d.]+) mm or more apart/).map(Number);
+  assert.ok(edge >= 3 && Math.abs(edge - apart) < 1.5, four);
+  const deep = buildRelief(image, { widthMm: 60, magnetDia: 10, magnetDepth: 5, baseMm: 2 });
+  assert.ok(deep.checks.some((c) => /Base made 6 mm thick \(was 2\)/.test(c.text)), JSON.stringify(deep.checks));
 });

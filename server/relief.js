@@ -295,7 +295,11 @@ export function buildRelief(image, input) {
   // which with a backing shape is the backing itself.
   const bodyColor = raised && backing === "outline" ? count.indexOf(Math.max(...count)) : rimCount.indexOf(Math.max(...rimCount));
 
-  if (magnetDia > 0 && magnetDepth > 0) baseMm = Math.max(baseMm, magnetDepth + 1);
+  // The pocket never goes through: at least 1 mm (5 layers) of plastic stays above the magnet.
+  if (magnetDia > 0 && magnetDepth > 0 && baseMm < magnetDepth + MAGNET_ROOF) {
+    notes.push({ level: "ok", text: `Base made ${+(magnetDepth + MAGNET_ROOF).toFixed(1)} mm thick (was ${baseMm}) so ${MAGNET_ROOF} mm of plastic covers the ${magnetDepth} mm deep magnet pocket` });
+    baseMm = magnetDepth + MAGNET_ROOF;
+  }
   const settings = { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount: opts.magnetCount, size: [w * cell, h * cell] };
 
   // Each border may move up to the tolerance; below half a cell, two borders one cell apart cannot cross.
@@ -377,26 +381,128 @@ function punchHole(labels, w, h, cell, holeDia, holeX, notes) {
   throw new Error("no room for the hang hole; use a backing shape or a smaller hole");
 }
 
-/** Where n magnet pockets go: inside the biggest shape, spread as far apart as fits with a wall of plastic round
- *  each (1 in the middle; 2 side by side; 3 in a triangle; 4 in a square; 5–6 in a ring). */
-const MAGNET_WALL = 1.5;
+/** Where n magnet pockets go, for any outline (a disc, a rectangle, the shape of Texas). The shape is split into n
+ *  equal-area regions (k-means on points filling it) and each magnet sits at the middle of its region, so they share
+ *  the load evenly and stay off the edges. Every pocket keeps a wall of plastic to the edge, to holes (a hang hole
+ *  included) and to the next pocket; 3 mm when it fits, never under 1.5 mm. Returns the centers and the clearances. */
+const MAGNET_WALL = 1.5, MAGNET_WALL_GOOD = 3, MAGNET_ROOF = 1;
 export function magnetSpots(outline, n, r) {
-  const area = (l) => Math.abs(l.reduce((a, [x, y], i) => { const [x2, y2] = l[(i + 1) % l.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
-  const main = outline.reduce((a, b) => (area(b.outer) > area(a.outer) ? b : a));
-  const xs = main.outer.map((p) => p[0]), ys = main.outer.map((p) => p[1]);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const fits = (pts) => pts.every(([x, y]) => { const ring = circle(x, y, r + MAGNET_WALL, 48); return ring.every((p) => inside(p, main.outer)) && main.holes.every((h) => !ring.some((p) => inside(p, h))); });
-  const layout = (d) => {
-    if (n === 1) return [[cx, cy]];
-    if (n === 2) return [[cx - d, cy], [cx + d, cy]];
-    if (n === 4) return [[cx - d, cy - d], [cx + d, cy - d], [cx - d, cy + d], [cx + d, cy + d]];
-    return Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n; return [cx + d * Math.cos(a), cy + d * Math.sin(a)]; });
+  const loops = outline.flatMap((s) => [s.outer, ...s.holes]);
+  const xs = loops.flat().map((p) => p[0]), ys = loops.flat().map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const isIn = (p) => outline.some((s) => inside(p, s.outer) && !s.holes.some((h) => inside(p, h)));
+  const step = Math.max(0.2, Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000));
+  const pts = [];
+  for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2; x < x1; x += step) if (isIn([x, y])) pts.push([x, y]);
+  if (!pts.length) throw new Error("the shape is empty");
+  // Distance from a point to the nearest edge or hole.
+  const segs = loops.flatMap((l) => l.map((p, i) => [p, l[(i + 1) % l.length]]));
+  const clearance = ([x, y]) => {
+    let d = Infinity;
+    for (const [[ax, ay], [bx, by]] of segs) {
+      const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      d = Math.min(d, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    }
+    return d;
   };
-  if (n === 1) { if (fits(layout(0))) return layout(0); throw new Error("the magnet doesn't fit inside the shape; make it bigger or use a smaller magnet"); }
-  // Pockets at least 2 mm apart; as far out as still leaves the wall, but not past 60% of the way to the edge.
-  const min = (r + 1) / (n === 4 ? 1 : Math.sin(Math.PI / n)), max = 0.6 * Math.min(Math.max(...xs) - cx, Math.max(...ys) - cy);
-  for (let d = max; d >= min; d -= 0.25) if (fits(layout(d))) return layout(d);
-  throw new Error(`${n} magnets don't fit inside the shape at this size; use fewer magnets or make it bigger`);
+  const clear = pts.map(clearance);
+  // 1. Equal-area regions (k-means over the whole shape): where the magnets would share the load evenly.
+  const mid = [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  const ring = 0.4 * Math.sqrt((pts.length * step * step) / Math.PI), start = n === 2 ? 0 : n === 4 ? Math.PI / 4 : Math.PI / 2;
+  let targets = n === 1 ? [mid] : Array.from({ length: n }, (_, i) => [mid[0] + ring * Math.cos(start + (2 * Math.PI * i) / n), mid[1] + ring * Math.sin(start + (2 * Math.PI * i) / n)]);
+  for (let it = 0; it < 60 && n > 1; it++) {
+    const sum = targets.map(() => [0, 0, 0]);
+    for (const p of pts) {
+      let k = 0, best = Infinity;
+      targets.forEach((c, j) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2; if (d < best) { best = d; k = j; } });
+      sum[k][0] += p[0]; sum[k][1] += p[1]; sum[k][2]++;
+    }
+    targets = sum.map(([sx, sy, c], j) => (c ? [sx / c, sy / c] : targets[j]));
+  }
+  // 2. Even spacing: move each magnet to where its smallest gap (to the edge or to another magnet) is largest, so
+  //    the gaps come out equal. Ties go to the spot nearest its region's middle, which keeps symmetric shapes symmetric.
+  const place = (wall) => {
+    const room = pts.map((p, i) => [p, clear[i]]).filter(([, c]) => c >= r + wall);
+    if (room.length < n) return null;
+    const pos = [];
+    for (const t of targets) {
+      let best = null, bestD = Infinity;
+      for (const [p] of room) { const d = Math.hypot(p[0] - t[0], p[1] - t[1]); if (d < bestD && pos.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) >= 2 * r + wall)) { bestD = d; best = p; } }
+      if (!best) return null;
+      pos.push(best);
+    }
+    const score = (i, p, c) => {
+      let g = c - r;
+      for (let j = 0; j < n; j++) if (j !== i) { const d = Math.hypot(p[0] - pos[j][0], p[1] - pos[j][1]) - 2 * r; if (d < wall) return -Infinity; g = Math.min(g, d); }
+      return g - 0.05 * Math.hypot(p[0] - targets[i][0], p[1] - targets[i][1]);
+    };
+    for (let round = 0; round < 12; round++)
+      for (let i = 0; i < n; i++) {
+        let best = pos[i], bestS = score(i, pos[i], clearance(pos[i]));
+        for (const [p, c] of room) { const sc = score(i, p, c); if (sc > bestS) { bestS = sc; best = p; } }
+        pos[i] = best;
+      }
+    // Fine-tune off the sample grid.
+    for (let i = 0; i < n; i++)
+      for (let d = step / 2; d > 0.05; d /= 2) {
+        let moved = true;
+        while (moved) {
+          moved = false;
+          const now = score(i, pos[i], clearance(pos[i]));
+          for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+            const p = [pos[i][0] + dx, pos[i][1] + dy], c = clearance(p);
+            if (isIn(p) && c >= r + wall && score(i, p, c) > now + 1e-6) { pos[i] = p; moved = true; break; }
+          }
+        }
+      }
+    return pos;
+  };
+  // The smallest gap of a layout (edge or neighbor), or -1 if it breaks a wall.
+  const gapOf = (pos, wall) => {
+    let g = Infinity;
+    for (let i = 0; i < pos.length; i++) {
+      if (!isIn(pos[i])) return -1;
+      const c = clearance(pos[i]) - r; if (c < wall) return -1; g = Math.min(g, c);
+      for (let j = i + 1; j < pos.length; j++) { const d = Math.hypot(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) - 2 * r; if (d < wall) return -1; g = Math.min(g, d); }
+    }
+    return g;
+  };
+  // 3. A tidy layout when one does nearly as well: a row, a column, a grid, a ring, or the regions' own pattern,
+  //    centered and stretched across and down until its gaps are as even as they get.
+  const patterns = (() => {
+    const c = [targets.reduce((a, p) => a + p[0], 0) / n, targets.reduce((a, p) => a + p[1], 0) / n];
+    const line = (k) => Array.from({ length: k }, (_, i) => (k === 1 ? 0 : -1 + (2 * i) / (k - 1)));
+    const grid = (cols, rows) => line(rows).flatMap((y) => line(cols).map((x) => [x, y]));
+    const ringOf = (turn) => Array.from({ length: n }, (_, i) => [Math.cos(turn + (2 * Math.PI * i) / n), Math.sin(turn + (2 * Math.PI * i) / n)]);
+    const list = [line(n).map((x) => [x, 0]), line(n).map((y) => [0, y]), ringOf(Math.PI / 2), ringOf(-Math.PI / 2), ringOf(0)];
+    if (n === 4) list.push(grid(2, 2));
+    if (n === 6) list.push(grid(3, 2), grid(2, 3));
+    return [...list.map((ps) => ({ at: mid, ps })), { at: c, ps: targets.map(([x, y]) => [x - c[0], y - c[1]]) }];
+  })();
+  const tidy = (wall) => {
+    let best = null, bestG = -1;
+    const size = Math.max(...pts.map((p) => Math.hypot(p[0] - mid[0], p[1] - mid[1])));
+    for (const { at, ps } of patterns) {
+      const span = Math.max(1e-6, ...ps.map(([x, y]) => Math.hypot(x, y)));
+      const try_ = (sx, sy) => { const pos = ps.map(([x, y]) => [at[0] + sx * x, at[1] + sy * y]), g = gapOf(pos, wall); if (g > bestG) { bestG = g; best = pos; return true; } return false; };
+      let bx = 0, by = 0;
+      for (let i = 1; i <= 24; i++) for (let j = 1; j <= 24; j++) { const sx = (size / span) * (i / 24), sy = (size / span) * (j / 24); if (try_(sx, sy)) { bx = sx; by = sy; } }
+      for (let d = size / span / 48; d > 0.02; d /= 2) for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) if (try_(bx + dx, by + dy)) { bx += dx; by += dy; }
+    }
+    if (n === 1 && gapOf([mid], wall) >= 0) return { pos: [mid], gap: gapOf([mid], wall) };
+    return best && { pos: best, gap: bestG };
+  };
+  let spots = null;
+  for (const wall of [MAGNET_WALL_GOOD, MAGNET_WALL]) {
+    const free = place(wall), neat = tidy(wall);
+    const freeGap = free ? gapOf(free, wall) : -1;
+    spots = neat && neat.gap >= 0.8 * freeGap ? neat.pos : free;
+    if (spots) break;
+  }
+  if (!spots) throw new Error(n === 1 ? "the magnet doesn't fit inside the shape; make it bigger or use a smaller magnet" : `${n} magnets don't fit inside the shape at this size; use fewer magnets or make it bigger`);
+  const edge = Math.min(...spots.map((p) => clearance(p))) - r;
+  const apart = n > 1 ? Math.min(...spots.flatMap((p, i) => spots.slice(i + 1).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))) - 2 * r : Infinity;
+  return { spots, edge, apart };
 }
 
 function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount = 1 }, notes) {
@@ -406,17 +512,16 @@ function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, color
   const parts = [];
   const body = { positions: [], triangles: [] };
   if (magnetDia > 0 && magnetDepth > 0) {
-    const r = magnetDia / 2 + 0.15, spots = magnetSpots(outline, magnetCount, r);
+    const r = magnetDia / 2 + 0.15, { spots, edge, apart } = magnetSpots(outline, magnetCount, r);
     const pockets = new Map(); // shape → its pockets
     for (const [x, y] of spots) {
-      const ring = circle(x, y, r + MAGNET_WALL, 48);
-      const host = outline.find((s) => ring.every((p) => inside(p, s.outer)) && s.holes.every((hole) => !ring.some((p) => inside(p, hole))));
+      const host = outline.find((s) => inside([x, y], s.outer) && !s.holes.some((hole) => inside([x, y], hole)));
       pockets.set(host, [...(pockets.get(host) || []), circle(x, y, r, 72)]);
     }
     extrudeShapes(outline.map((s) => (pockets.has(s) ? { outer: s.outer, holes: [...s.holes, ...pockets.get(s)] } : s)), 0, magnetDepth, body);
     extrudeShapes(outline, magnetDepth, baseMm, body);
     const n = spots.length;
-    notes.push({ level: "ok", text: `${n === 1 ? "Magnet pocket" : `${n} magnet pockets`} ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep in the back${n === 1 ? ", under the center" : ", spread evenly"}, with ${(baseMm - magnetDepth).toFixed(1)} mm of plastic above; glue the magnet${n > 1 ? "s" : ""} in` });
+    notes.push({ level: "ok", text: `${n === 1 ? "Magnet pocket" : `${n} magnet pockets`} ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep in the back, ${edge.toFixed(1)} mm or more from the edge${n > 1 ? ` and ${apart.toFixed(1)} mm or more apart` : ""}, with ${(baseMm - magnetDepth).toFixed(1)} mm of plastic above; glue the magnet${n > 1 ? "s" : ""} in` });
   } else extrudeShapes(outline, 0, baseMm, body);
   parts.push({ name: "body", color: hex(colors[bodyColor]), ...body });
 

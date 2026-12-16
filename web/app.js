@@ -867,7 +867,7 @@ const INFO = {
   ]],
   magnet: ["Magnet pockets", () => {
     const m = mine();
-    return [H("p", `Round pockets in the back: 1 under the center, or 2–6 spread evenly (2 or more keep a bigger piece from turning or sliding), each with at least 1.5 mm of plastic around it. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. If the piece is too thin, it's made thicker so there's plastic above the magnet.`),
+    return [H("p", `Round pockets in the back, for any shape (a disc, a rectangle, an outline like a state). They sit in a tidy row, grid or ring when one fits, and are spaced so the gap to the edge matches the gap between them, clear of any hang hole: 3 mm of plastic around each when there is room, never under 1.5 mm. 2 or more keep a bigger piece from turning. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. A pocket never goes through: the base is made thicker when needed so at least 1 mm of plastic covers the magnet.`),
       H("p", "Change your magnet size in Settings, or pick Other size for a one-off.")];
   }],
   hang: ["Hang loops and holes", () => [
