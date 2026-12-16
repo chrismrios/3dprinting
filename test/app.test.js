@@ -636,3 +636,32 @@ test("raised art: 1–6 magnet pockets spread evenly inside the shape, with a wa
   const deep = buildRelief(image, { widthMm: 60, magnetDia: 10, magnetDepth: 5, baseMm: 2 });
   assert.ok(deep.checks.some((c) => /Base made 6 mm thick \(was 2\)/.test(c.text)), JSON.stringify(deep.checks));
 });
+
+test("raised art: key parts stand out, colors at custom heights, face down, and where the hang hole is", () => {
+  const N = 200, rgba = Buffer.alloc(N * N * 4, 255);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - 100, y - 100);
+      let c = d < 95 ? [110, 190, 175] : null; // teal disc: the background
+      if (d < 50) c = [230, 140, 50]; // orange subject
+      if (c && Math.abs(x - 100) < 3) c = [40, 25, 15]; // a dark line through it
+      if (c) rgba.set([...c, 255], (y * N + x) * 4);
+    }
+  const image = { width: N, height: N, rgba: rgba.toString("base64") };
+  const top = (r, hexColor) => Math.max(...r.parts.filter((p) => p.color.toLowerCase() === hexColor && p.name !== "body").flatMap((p) => p.positions.filter((_, i) => i % 3 === 2)));
+  const auto = buildRelief(image, { widthMm: 60, style: "auto" });
+  const [bg, line, fill] = ["#6ebeaf", "#280f0f", "#e68c32"].map((c) => Object.keys(auto.params.heights).find((k) => k.slice(1, 3) === c.slice(1, 3)) || c);
+  assert.equal(auto.params.heights[bg], 0, JSON.stringify(auto.params.heights));
+  assert.equal(Math.max(...Object.values(auto.params.heights)), 1);
+  assert.ok(top(auto, bg) < top(auto, Object.keys(auto.params.heights).find((k) => auto.params.heights[k] === 1)) - 0.9);
+  // Sinking is limited to the color layer, keeping 0.4 mm of it.
+  const sunk = buildRelief(image, { widthMm: 60, style: "custom", heights: { [bg]: -3 } });
+  assert.equal(sunk.params.heights[bg], -0.6);
+  assert.ok(sunk.checks.some((c) => /can sink at most 0\.6 mm/.test(c.text)));
+  // Face down turns a flat piece over (the colors at the bottom); with uneven tops it stays face up.
+  const down = buildRelief(image, { widthMm: 60, faceDown: true, hang: "tab", holeDia: 5, holeX: 10 });
+  const body = down.parts.find((p) => p.name === "body"), zs = body.positions.filter((_, i) => i % 3 === 2);
+  assert.ok(Math.min(...zs) > 0.9, "the body sits on top of the color layer");
+  assert.ok(down.params.holeAt[0] < 0, "turned over, right of center is on the left");
+  assert.ok(buildRelief(image, { widthMm: 60, faceDown: true, style: "auto" }).checks.some((c) => /Printed face up/.test(c.text)));
+});

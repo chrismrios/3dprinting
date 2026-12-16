@@ -282,5 +282,6 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 /* buttons on the canvas for the open model */
 #canvasBar { position:absolute; top:12px; right:12px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 #canvasBar button { background:var(--panel); box-shadow:0 2px 8px rgb(0 0 0 / .08); font-size:13px; padding:6px 10px; }
+#dragTip { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); background:var(--ink, #222); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; pointer-events:none; z-index:5; }
 #thickNote:not(:empty) { margin:6px 0 0; }
 @media (max-width: 1000px) { #canvasBar { left:12px; top:auto; bottom:12px; justify-content:center; } #canvasBar button { flex:1; padding:6px; font-size:12px; } }

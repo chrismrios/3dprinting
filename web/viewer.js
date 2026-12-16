@@ -23,6 +23,39 @@ export function createViewer(host) {
   const model = new THREE.Group();
   scene.add(model);
   const draw = () => renderer.render(scene, camera);
+  // Dragging the handle: a ray from the pointer meets the plane the handle sits in; only X moves.
+  let handle = null, dragging = false;
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const aim = (e) => { const r = renderer.domElement.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera); };
+  const planeX = () => { const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -handle.group.position.z), new THREE.Vector3()); return hit && hit.x; };
+  const box = () => new THREE.Box3().setFromObject(model);
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    if (!handle) return;
+    aim(e);
+    if (!ray.intersectObject(handle.grip).length) return;
+    e.stopImmediatePropagation(); // the orbit controls don't see this press
+    dragging = true; controls.enabled = false;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  }, { capture: true });
+  renderer.domElement.addEventListener("pointermove", (e) => {
+    if (!handle) return;
+    aim(e);
+    if (!dragging) { renderer.domElement.style.cursor = ray.intersectObject(handle.grip).length ? "grab" : ""; return; }
+    const x = planeX();
+    if (x === null) return;
+    const b = box(), r = handle.r + 2.5;
+    handle.group.position.x = Math.min(b.max.x - r, Math.max(b.min.x + r, x));
+    handle.onDrag?.(handle.group.position.x - handle.x0);
+    draw();
+  });
+  const release = (e) => {
+    if (!dragging) return;
+    dragging = false; controls.enabled = true;
+    renderer.domElement.style.cursor = "";
+    handle.onDrop?.(handle.group.position.x - handle.x0);
+  };
+  renderer.domElement.addEventListener("pointerup", release);
+  renderer.domElement.addEventListener("pointercancel", release);
   controls.addEventListener("change", draw);
   new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = host;
@@ -34,7 +67,7 @@ export function createViewer(host) {
   }).observe(host);
 
   return {
-    show(parts) {
+    show(parts, { keepView = false } = {}) {
       for (const mesh of model.children) { mesh.geometry.dispose(); mesh.material.dispose(); }
       model.clear();
       for (const p of parts) {
@@ -55,13 +88,28 @@ export function createViewer(host) {
         }
         model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65 })));
       }
-      if (parts.length) {
+      if (parts.length && !keepView) {
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3()).length();
         box.getCenter(controls.target);
         const distance = Math.max(size * 1.5, 60);
         camera.position.copy(controls.target).add(new THREE.Vector3(0.35, -0.75, 0.6).normalize().multiplyScalar(distance));
         controls.update();
+      }
+      draw();
+    },
+    /** A ring to drag along X over a point of the model (a hang hole): onDrag(dx) while moving, onDrop(dx) on release. */
+    setHandle(h) {
+      if (handle) { scene.remove(handle.group); handle.group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); handle = null; }
+      if (h) {
+        const group = new THREE.Group();
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(h.r + 1, 0.6, 12, 48), new THREE.MeshBasicMaterial({ color: 0x16a34a, depthTest: false, transparent: true, opacity: 0.9 }));
+        const grip = new THREE.Mesh(new THREE.CircleGeometry(h.r + 4, 32), new THREE.MeshBasicMaterial({ visible: false }));
+        ring.renderOrder = 10;
+        group.add(ring, grip);
+        group.position.set(h.at[0], h.at[1], h.at[2] + 0.4);
+        scene.add(group);
+        handle = { ...h, group, grip, x0: h.at[0] };
       }
       draw();
     },

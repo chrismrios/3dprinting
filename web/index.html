@@ -79,12 +79,13 @@
           <label class="hangOpt">Position (mm)<input id="holeX" type="number" value="0" step="1" title="0 = centered. Negative moves it left, positive right"></label></div>
         <p class="muted" id="widthHint"></p>
         <details><summary>More options</summary>
-          <div class="grid2"><label>Top<select id="style" title="Flat: colors level with each other. Raised: the design stands up from the body"><option value="flat">Flat (colors level)</option><option value="raised">Raised design</option></select></label>
+          <div class="grid2"><label>Top<select id="style" title="Flat: colors level. Key parts stand out: lines and lettering 1 mm up, the subject 0.6 mm, the background level (change each in Adjust). Raised: everything but the background stands up"><option value="flat">Flat (colors level)</option><option value="auto">Key parts stand out</option><option value="raised">Raised design</option><option value="custom" hidden>Custom heights</option></select></label>
             <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0" title="Plain rim around the art"></label></div>
           <div class="grid2"><label>Base thickness (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6" title="The solid base under the colors"></label>
             <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2" title="The colored layer on top of the base"></label></div>
           <p class="muted" id="thickNote"></p>
           <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background</label>
+          <label class="check" title="The picture prints against the bed: a smooth face (glossy on a smooth plate, textured on a textured plate). Needs a flat top"><input id="faceDown" type="checkbox"> Print face down (smooth picture face)</label>
         </details>
       </div>
 
@@ -113,6 +114,7 @@
   <section id="stage">
     <div id="viewer"></div>
     <div id="dims" hidden></div>
+    <div id="dragTip" hidden></div>
     <div id="canvasBar" hidden>
       <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
       <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>
@@ -237,6 +239,8 @@
       <label>Shape<select data-def="artShape"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
       <div class="grid2"><label>Hang<select data-def="artHang"><option value="none">None</option><option value="tab">Loop on top</option><option value="inside">Hole inside</option></select></label>
         <label>Hole size (mm)<input type="number" data-def="artHole" data-num min="1" max="15" step="0.5"></label></div>
+      <div class="grid2"><label>Top<select data-def="artTop"><option value="flat">Flat (colors level)</option><option value="auto">Key parts stand out</option><option value="raised">Raised design</option></select></label>
+        <label>Print<select data-def="artFaceDown" data-bool><option value="false">Face up</option><option value="true">Face down</option></select></label></div>
       <div class="grid2"><label>Magnets<select data-def="artMagnet" data-bool><option value="false">None</option><option value="true">My magnets</option></select></label>
         <label>How many<select data-def="artMagnetCount" data-num><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option></select></label></div>
     </div>

@@ -1,6 +1,6 @@
 // Image -> flat multi-color plaque, token or magnet. Runs locally; no AI involved.
 import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors.js";
-import { seat, checkPrintability, openEdges } from "./mesh.js";
+import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
 
@@ -170,7 +170,9 @@ export const RELIEF_PARAMS = {
   widthMm: "overall width in mm, 15-250",
   baseMm: "body thickness in mm, 0.6-10",
   colorMm: "thickness of the color layer on top in mm, 0.2-5",
-  style: '"flat" (all colors level, flat top) or "raised" (the background/body color stays low, other colors stand up by colorMm)',
+  style: '"flat" (all colors level, flat top), "raised" (the background/body color stays low, other colors stand up by colorMm), "auto" (the key parts stand out: lines and lettering most, the subject less, the background level) or "custom" (each color at its own height, from heights)',
+  heights: 'with style "custom": {"#rrggbb": mm} how far each color stands above (+) or sinks below (-) the top; at most colorMm - 0.4 down',
+  faceDown: "true to print the picture face down on the bed (a smooth face from the plate); only for a flat top",
   backing: '"outline" (follows the artwork), "circle", "rounded" (rounded rectangle) or "rect"',
   marginMm: "border around the artwork when backing is not outline, 0-30",
   holeDia: "hang hole in mm, 0 = none (4 for a keyring, 5 for an ornament hook or ribbon)",
@@ -191,7 +193,10 @@ export function reliefParams(opts = {}) {
     widthMm: clamp(opts.widthMm, 15, 250, 80),
     baseMm: clamp(opts.baseMm, 0.6, 10, 3),
     colorMm: clamp(opts.colorMm, 0.2, 5, 1),
-    style: opts.style === "raised" ? "raised" : "flat",
+    style: ["raised", "auto", "custom"].includes(opts.style) ? opts.style : "flat",
+    heights: Object.fromEntries(Object.entries(opts.heights && typeof opts.heights === "object" ? opts.heights : {})
+      .filter(([k, v]) => /^#[0-9a-f]{6}$/i.test(k) && Number.isFinite(+v)).map(([k, v]) => [k.toLowerCase(), Math.min(10, Math.max(-5, +v))])),
+    faceDown: opts.faceDown === true || opts.faceDown === "true",
     backing: BACKINGS.includes(opts.backing) ? opts.backing : "outline",
     marginMm: clamp(opts.marginMm, 0, 30, 3),
     holeDia: clamp(opts.holeDia, 0, 15, 0),
@@ -263,7 +268,8 @@ export function buildRelief(image, input) {
     for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (art[y * aw + x] >= 0) labels[(y + padTop) * w + x + padX] = art[y * aw + x];
   }
   if (cell * h > 250 || cell * w > 256) throw new Error("the model is too big for the bed at this width; reduce the width");
-  if (holeDia > 0 && hang === "inside") punchHole(labels, w, h, cell, holeDia, holeX, notes);
+  let hole = null; // its center, in cells
+  if (holeDia > 0 && hang === "inside") hole = punchHole(labels, w, h, cell, holeDia, holeX, notes);
 
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
   // Soft-edge colors go first, so only real lines are thickened.
@@ -280,7 +286,7 @@ export function buildRelief(image, input) {
 
   // The loop goes on after the clean-up, so it takes the cleaned edge color (the fringe of a picture can differ).
   if (holeDia > 0 && hang === "tab") {
-    ({ labels, h } = addLoop(labels, w, h, cell, holeDia, holeX, colors.length, notes));
+    ({ labels, h, hole } = addLoop(labels, w, h, cell, holeDia, holeX, colors.length, notes));
     if (cell * h > 250) throw new Error("the model is too big for the bed with the hang loop; reduce the width");
   }
   const count = colors.map((_, c) => labels.filter((v) => v === c).length);
@@ -300,7 +306,13 @@ export function buildRelief(image, input) {
     notes.push({ level: "ok", text: `Base made ${+(magnetDepth + MAGNET_ROOF).toFixed(1)} mm thick (was ${baseMm}) so ${MAGNET_ROOF} mm of plastic covers the ${magnetDepth} mm deep magnet pocket` });
     baseMm = magnetDepth + MAGNET_ROOF;
   }
-  const settings = { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount: opts.magnetCount, size: [w * cell, h * cell] };
+  const { lift, heights } = colorHeights(opts, labels, w, h, colors, count, colorMm, notes);
+  let faceDown = opts.faceDown;
+  if (faceDown && (raised || lift.some((v) => v))) {
+    notes.push({ level: "warn", text: "Printed face up: face down needs a flat top, and this one has colors at different heights" });
+    faceDown = false;
+  }
+  const settings = { colors, count, cell, raised, bodyColor, baseMm, colorMm, lift, magnetDia, magnetDepth, magnetCount: opts.magnetCount, size: [w * cell, h * cell] };
 
   // Each border may move up to the tolerance; below half a cell, two borders one cell apart cannot cross.
   // If something still goes wrong, the exact pixel outline is always valid.
@@ -310,10 +322,54 @@ export function buildRelief(image, input) {
     const parts = solids(traceBorders(labels, w, h, tolerance), settings, notes);
     if (tolerance === 0 || parts.every((p) => openEdges(p) === 0)) {
       assignFilaments(parts);
+      // Where the hang hole is once seated, for the viewer's drag handle (cells → mm, y up as in traceBorders).
+      const pre = bounds(parts);
       seat(parts);
-      return { parts, params: opts, checks: [...checkPrintability(parts), ...notes] };
+      let holeAt = hole && [+(hole.cx * cell - (pre.min[0] + pre.max[0]) / 2).toFixed(2), +((h - hole.cy) * cell - (pre.min[1] + pre.max[1]) / 2).toFixed(2), +(pre.max[2] - pre.min[2]).toFixed(2)];
+      if (faceDown) {
+        // Turned over about the Y axis (a rotation, so the art reads the right way round from below): x → -x, z → top - z.
+        const top = pre.max[2] - pre.min[2];
+        for (const p of parts) for (let i = 0; i < p.positions.length; i += 3) { p.positions[i] = +(-p.positions[i]).toFixed(5); p.positions[i + 2] = +(top - p.positions[i + 2]).toFixed(5); }
+        if (holeAt) holeAt = [-holeAt[0], holeAt[1], holeAt[2]];
+        notes.push({ level: "ok", text: "Printed face down: the picture is on the bed for a smooth face (glossy on a smooth plate, textured on a textured one); the 3D view shows its back" });
+      }
+      return { parts, params: { ...opts, heights, faceDown, ...(holeAt && { holeAt }) }, checks: [...checkPrintability(parts), ...notes] };
     }
   }
+}
+
+/** How far each color's top sits above (+) or below (-) the color layer's top. "auto" finds the key parts: the
+ *  biggest color is the background and stays level; the most line-like of the rest (outlines, lettering) stands
+ *  1 mm proud, the others (the subject's fills) 0.6 mm. "custom" takes the user's numbers. Keyed by color, so a rebuild
+ *  keeps them while the colors stay the same. */
+const MIN_COLOR_MM = 0.4;
+function colorHeights(opts, labels, w, h, colors, count, colorMm, notes) {
+  const keys = colors.map((c) => hex(c).toLowerCase());
+  let lift = colors.map(() => 0);
+  if (opts.style === "auto") {
+    const edge = colors.map(() => 0);
+    for (let i = 0; i < w * h; i++) {
+      const c = labels[i]; if (c < 0) continue;
+      const x = i % w, y = (i - x) / w;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || labels[i - 1] !== c || labels[i + 1] !== c || labels[i - w] !== c || labels[i + w] !== c) edge[c]++;
+    }
+    const bg = count.indexOf(Math.max(...count));
+    // The most line-like of the rest (the largest share of its cells on an edge) is the lines and lettering.
+    const share = colors.map((_, c) => (c === bg || !count[c] ? -1 : edge[c] / count[c])), lines = share.indexOf(Math.max(...share));
+    lift = colors.map((_, c) => (c === bg || !count[c] ? 0 : c === lines ? 1 : 0.6));
+    const names = (v) => keys.filter((_, c) => count[c] && lift[c] === v).join(", ");
+    notes.push({ level: "ok", text: `Key parts stand out: ${[names(1) && `${names(1)} (lines and detail) 1 mm`, names(0.6) && `${names(0.6)} 0.6 mm`, `${keys[bg]} (background) level`].filter(Boolean).join("; ")}. Change any in Adjust` });
+  } else if (opts.style === "custom") {
+    lift = keys.map((k) => opts.heights[k] || 0);
+  }
+  // A color can sink only into its own layer, keeping 0.4 mm of it.
+  lift = lift.map((v, c) => {
+    if (v >= MIN_COLOR_MM - colorMm) return v;
+    notes.push({ level: "warn", text: `${keys[c]} can sink at most ${+(colorMm - MIN_COLOR_MM).toFixed(1)} mm with a ${colorMm} mm color layer; make the color layer thicker to sink it deeper` });
+    return +(MIN_COLOR_MM - colorMm).toFixed(2);
+  });
+  const style = opts.style === "auto" || opts.style === "custom";
+  return { lift, heights: style ? Object.fromEntries(keys.map((k, c) => [k, lift[c]]).filter((_, c) => count[c])) : {} };
 }
 
 const mostCommon = (values, n) => { const c = new Array(n).fill(0); for (const v of values) if (v >= 0) c[v]++; return c.indexOf(Math.max(...c)); };
@@ -358,7 +414,7 @@ function addLoop(labels, w, h, cell, holeDia, holeX, colorCount, notes) {
       if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) out[y * w + x] = OUT;
   const where = Math.abs(holeX) < 0.5 ? "at the top center" : `${Math.abs(holeX).toFixed(0)} mm ${holeX < 0 ? "left" : "right"} of center`;
   notes.push({ level: "ok", text: `Hang loop with a ${holeDia} mm hole ${where}, above the art${holeDia < 3 ? " (small: 4–5 mm takes a ribbon or ornament hook)" : ""}` });
-  return { labels: out, h: h + pad };
+  return { labels: out, h: h + pad, hole: { cx, cy } };
 }
 
 /** A round hole near the top, where a 1.5 mm wall of solid material fits all around it. */
@@ -376,7 +432,7 @@ function punchHole(labels, w, h, cell, holeDia, holeX, notes) {
       for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
         if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) labels[y * w + x] = OUT;
     notes.push({ level: "ok", text: `Hang hole ${holeDia} mm inside the top${holeDia < 3 ? " (small: 4–5 mm takes a ribbon or ornament hook)" : ""}` });
-    return;
+    return { cx, cy };
   }
   throw new Error("no room for the hang hole; use a backing shape or a smaller hole");
 }
@@ -505,7 +561,7 @@ export function magnetSpots(outline, n, r) {
   return { spots, edge, apart };
 }
 
-function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, colorMm, magnetDia, magnetDepth, magnetCount = 1 }, notes) {
+function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, colorMm, lift, magnetDia, magnetDepth, magnetCount = 1 }, notes) {
   const toMm = (loops) => loops.map((l) => l.map(([x, y]) => [+(x * cell).toFixed(4), +(y * cell).toFixed(4)]));
   const outline = nestOriented(toMm(borders.loops((a, b) => (a !== OUT && b === OUT ? 1 : a === OUT && b !== OUT ? -1 : 0))));
 
@@ -528,7 +584,7 @@ function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, color
   colors.forEach((c, label) => {
     if (!count[label] || (raised && label === bodyColor)) return;
     const shapes = nestOriented(toMm(borders.loops((a, b) => (a === label ? 1 : b === label ? -1 : 0))));
-    const mesh = extrudeShapes(shapes, baseMm, baseMm + colorMm);
+    const mesh = extrudeShapes(shapes, baseMm, baseMm + colorMm + (lift[label] || 0));
     if (mesh.triangles.length) parts.push({ name: `color-${parts.length}`, color: hex(c), ...mesh });
   });
   return parts;

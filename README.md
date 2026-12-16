@@ -55,8 +55,16 @@ in the form to edit and generate afresh.
 ## Ornaments and keychains
 For raised art, **Hang → Loop on top** adds a rounded tab above the shape with the hole in it, so the art isn't cut,
 in the rim's color. Pick the hole size (4 mm for a keyring, 5 mm for an ornament hook or ribbon) and move it left or
-right with **Position**, in the form or in Adjust. **Hole inside** punches it through the border instead. The default
+right by dragging the green ring on the 3D view, or with **Position** in the form or Adjust. **Hole inside** punches it through the border instead. The default
 is in Settings.
+
+## Raised art: depth and face down
+- **Top → Key parts stand out** lifts the most line-like color (outlines, lettering) 1 mm and the subject's other
+  colors 0.6 mm, and leaves the background level. Adjust then lists every color's height: raise one (+) or sink it
+  (-, down to the color layer minus 0.4 mm; a thicker color layer sinks deeper). Heights go by color, so one color
+  moves everywhere it appears.
+- **Print face down** (More options, Adjust or Settings) turns a flat piece over so the picture prints against the
+  plate: a smooth face, glossy on a smooth plate. It needs a flat top, so it is ignored with raised colors.
 
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a

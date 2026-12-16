@@ -274,6 +274,7 @@ function applyDefaults() {
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
   set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
+  set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
   showReviews(); widthHint(); updateEngine();
@@ -358,7 +359,7 @@ async function showVersion(v) {
   $("#canvasBar").hidden = !v;
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; showEditMode(); return viewer.show([]); }
+  if (!v) { $("#dims").hidden = true; showEditMode(); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -388,11 +389,32 @@ async function showVersion(v) {
   await showChat();
   const parts = await (await fetch(url("mesh.json"))).json();
   if (state.version !== v) return; // user moved on while loading
-  viewer.show(parts);
+  const same = state.shown === `${state.project.id}/${v.n}`;
+  state.shown = `${state.project.id}/${v.n}`;
+  viewer.show(parts, { keepView: same });
+  showHoleHandle(v);
   $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
   showAdjust(v, parts);
   showDims(parts);
   showLayout(v, parts);
+}
+/** Raised art with a hang hole: a green ring on the 3D view to drag it along the top; letting go rebuilds there. */
+function showHoleHandle(v) {
+  const p = v.params || {};
+  if (v.mode !== "relief" || !(p.holeDia > 0) || !p.holeAt) return viewer.setHandle(null);
+  const side = (dx) => { const x = Math.round(((p.holeX || 0) + (p.faceDown ? -dx : dx)) * 2) / 2; return [x, Math.abs(x) < 0.5 ? "centered" : `${Math.abs(x)} mm ${x < 0 ? "left" : "right"} of center`]; };
+  viewer.setHandle({
+    at: p.holeAt, r: p.holeDia / 2,
+    onDrag: (dx) => { $("#dragTip").hidden = false; $("#dragTip").textContent = `Hang hole: ${side(dx)[1]}. Let go to move it`; },
+    onDrop: guard(async (dx) => {
+      $("#dragTip").hidden = true;
+      const [holeX] = side(dx);
+      if (holeX === (p.holeX || 0)) return;
+      const done = await run({ mode: "tune", projectId: state.project.id, n: v.n, changes: { holeX } });
+      await openProject(done.projectId, done.n);
+      toast("Hang hole moved. Undo goes back");
+    }),
+  });
 }
 /** Separate pieces (parts whose boxes don't touch), as the 3MF groups them. */
 function pieceCount(parts) {
@@ -429,7 +451,7 @@ const SHAPES = [["outline", "Follow the artwork"], ["circle", "Circle"], ["round
 const ADJUST = {
   relief: () => [
     ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
-    ["style", "Top", [["flat", "Flat"], ["raised", "Raised design"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
+    ["style", "Top", [["flat", "Flat"], ["auto", "Key parts stand out"], ["raised", "Raised design"], ["custom", "Custom heights"]]], ["faceDown", "Print", [["false", "Face up"], ["true", "Face down"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
     ["magnet", "Magnet", null], ["magnetCount", "How many magnets", null], ["hangLoop", "Hang", null], ["holeDia", "Hole size (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
     ["baseMm", "Base thickness (mm)", { min: 0.6, max: 10, step: 0.2 }], ["colorMm", "Color layer (mm)", { min: 0.2, max: 5, step: 0.2 }],
   ],
@@ -461,6 +483,8 @@ function showAdjust(v, parts) {
     if (key === "holeDia" && !(v.params?.holeDia > 0)) value = 5;
     if (key === "holeX") value = v.params?.holeX || 0;
     if (key === "magnetCount") { opts = [1, 2, 3, 4, 6].map((n) => [String(n), String(n)]); value = v.params?.magnetCount || 1; }
+    if (key === "style" && v.params?.style !== "custom") opts = opts.filter(([o]) => o !== "custom");
+    if (key === "faceDown") value = String(!!v.params?.faceDown);
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -468,6 +492,17 @@ function showAdjust(v, parts) {
     input.value = now; input.dataset.key = key; input.dataset.was = input.value;
     return el("label", {}, label, input);
   }));
+  // Each color's height, once a model has them (Key parts stand out, or Custom): + stands up, - sinks in.
+  const heights = Object.entries(v.params?.heights || {});
+  if (!design && heights.length) {
+    const min = +(0.4 - (v.params.colorMm || 1)).toFixed(1);
+    $("#adjustFields").append(el("p", { className: "muted heightsHead", textContent: `Color heights (mm): + stands up, - sinks in (down to ${min} with this color layer)` }),
+      ...heights.map(([c, h]) => {
+        const input = el("input", { type: "number", step: 0.2, min, max: 10, value: String(h) });
+        input.dataset.key = "height"; input.dataset.color = c; input.dataset.was = input.value;
+        return el("label", {}, el("span", { className: "lab" }, el("span", { className: "dot", style: `background:${c}` }), ` ${c}`), input);
+      }));
+  }
 }
 $("#adjustBtn").onclick = guard(async () => {
   const v = state.version, inputs = [...$("#adjustFields").querySelectorAll("[data-key]")];
@@ -482,6 +517,7 @@ $("#adjustBtn").onclick = guard(async () => {
     const changes = {};
     for (const i of changed) {
       if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth, magnetCount: +$('#adjustFields [data-key="magnetCount"]').value || 1 }) }); }
+      else if (i.dataset.key === "height") Object.assign(changes, { style: "custom", heights: Object.fromEntries([...$("#adjustFields").querySelectorAll('[data-key="height"]')].map((h) => [h.dataset.color, +h.value])) });
       else if (i.dataset.key === "hangLoop") Object.assign(changes, i.value === "none" ? { holeDia: 0 } : { hang: i.value, holeDia: +$('#adjustFields [data-key="holeDia"]').value || 5 });
       else changes[i.dataset.key] = i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
     }
@@ -615,7 +651,8 @@ function loadIntoForm(project, v) {
   if (project.kind === "art") {
     $("#prompt").value = "";
     set("#widthMm", p.widthMm); set("#backing", p.backing); set("#style", p.style); set("#colors", p.colors); set("#marginMm", p.marginMm);
-    set("#baseMm", p.baseMm); set("#colorMm", p.colorMm); set("#removeBackground", p.removeBackground);
+    set("#baseMm", p.baseMm); set("#colorMm", p.colorMm); set("#removeBackground", p.removeBackground); $("#faceDown").checked = !!p.faceDown;
+    $('#style option[value="custom"]').hidden = p.style !== "custom"; state.formHeights = p.style === "custom" ? p.heights : null;
     setMagnet(+(p.magnetDia || 0), p.magnetDepth); set("#magnetCount", String(p.magnetCount || 1));
     set("#hang", p.holeDia > 0 ? p.hang || "inside" : "none"); if (p.holeDia > 0) set("#holeDia", p.holeDia); set("#holeX", p.holeX || 0);
     showHang(); widthHint(); showThick();
@@ -656,7 +693,8 @@ async function formJob(asNew) {
       relief: {
         ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
-        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked,
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked, faceDown: $("#faceDown").checked,
+        ...(v("#style") === "custom" && state.formHeights && { heights: state.formHeights }),
         holeDia: v("#hang") === "none" ? 0 : v("#holeDia"), hang: v("#hang") === "inside" ? "inside" : "tab", holeX: v("#holeX"),
       },
     });
@@ -872,7 +910,7 @@ const INFO = {
   }],
   hang: ["Hang loops and holes", () => [
     list("Loop on top: a rounded tab sticks out above the shape with the hole in it, so the art isn't cut. Best for ornaments", "Hole inside: punched through the shape near the top, inside the border. Best for keychains with a wide border"),
-    list("Hole size: 4 mm takes a keyring; 5 mm an ornament hook or ribbon. The ring around it is 2.5 mm wide", "Position: 0 is centered; a negative number moves it left, positive right (mm)"),
+    list("Hole size: 4 mm takes a keyring; 5 mm an ornament hook or ribbon. The ring around it is 2.5 mm wide", "Position: drag the green ring on the 3D view, or type it: 0 is centered, negative moves it left, positive right (mm)"),
     H("p", "On an open model, change both in Adjust or in the form and press Update: it rebuilds in seconds, free."),
   ]],
   figColor: ["Figure colors", () => [
@@ -956,7 +994,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
 });
 $("#resetDefaults").onclick = guard(async () => {
   if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
-  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
   await api("settings", "PUT", { defaults: app });
   await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
 });
