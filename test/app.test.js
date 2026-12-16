@@ -567,3 +567,29 @@ test("my magnets: saved in settings, shown to the page, and checked", async (t) 
   assert.match(magnetNote(), /10 × 3 mm/);
   await put({ magnet: { dia: 6, thick: 2 } });
 });
+
+test("settings: form defaults are saved and checked, and the key itself is never sent to the page", async (t) => {
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const put = (body) => fetch(base + "/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const before = (await (await fetch(base + "/api/settings")).json()).defaults;
+  assert.equal((await put({ defaults: { reviews: 3, maxColors: 2 } })).status, 200);
+  const s = await (await fetch(base + "/api/settings")).json();
+  assert.equal(s.defaults.reviews, 3);
+  assert.equal(s.defaults.maxColors, 2);
+  assert.equal((await put({ defaults: { reviews: 9 } })).status, 400);
+  assert.ok(!("falKey" in s), "the saved key must not reach the browser");
+  assert.ok(!s.falHint || s.falHint.length === 4);
+  await put({ defaults: { reviews: before.reviews, maxColors: before.maxColors } });
+});
+
+test("activity: the log lists calls newest first", async (t) => {
+  const app = createApp().listen(0, "127.0.0.1");
+  await new Promise((ok) => app.once("listening", ok));
+  t.after(() => app.close());
+  const r = await (await fetch(`http://127.0.0.1:${app.address().port}/api/activity`)).json();
+  assert.ok(Array.isArray(r.entries));
+  for (let i = 1; i < r.entries.length; i++) assert.ok(r.entries[i - 1].at >= r.entries[i].at);
+});

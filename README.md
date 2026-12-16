@@ -8,6 +8,12 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 2. Run `npm install`, then `npm start` (or double-click `start.cmd`).
 3. Open http://localhost:3456.
 
+## The app
+Four tabs along the top: **Create** (the form, the 3D view and the open model), **Gallery** (all your models),
+**Activity** (every Claude and fal.ai call with its time, result and cost) and **Settings** (your defaults,
+magnets, printer and keys). The ⓘ buttons explain each choice: what the Claude models are good at, how the
+figure tiers compare, where colors come from.
+
 ## Three ways to make a model
 | Type | Good for | How it works | Cost |
 |---|---|---|---|
@@ -16,10 +22,11 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
 | **Sculpted figure** | animals, characters | fal.ai turns 1–4 photos into a solid figure, colored to match them | $0.02–$2.00 per model |
 
 ## The workflow
-1. **Describe it** in the one box. Rough words are fine: press **✨ Improve prompt** to have Claude Haiku
+1. **Describe it** in the one box, and drop in pictures if you have them. Rough words are fine: press **✨ Improve prompt** to have Claude Haiku
    fill in sizes, fit and colors (↩ Undo puts your words back), or just press Generate. For raised art and
    figures, ✨ writes Gemini prompts for the picture or the front, side and back views instead.
-2. **Generate**, then look at the model in 3D.
+2. **Generate**, then look at the model in 3D. For designs, **Max colors** is a limit (Claude uses fewer when
+   the object doesn't need them) and **Render reviews** (0–4) sets how many times Claude checks its render and fixes it.
 3. **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
    design's measurements. It rebuilds in seconds, free, with no AI.
 4. **Chat** with Claude for anything else. **Undo** and **Save a copy** keep earlier versions.
@@ -36,9 +43,12 @@ A local web app that turns words and pictures into ready-to-print, multi-color m
   color share a plate, so nothing changes color mid-print (a box and lid: 1 h 50 m and 44 changes together,
   46 m and none per color).
 
-## Your library
-Search, filter by type, and sort by newest, top rated or name, in the app and on the phone gallery.
+## Your gallery and activity
+Search, filter by type, and sort by newest, top rated, cost or name, in the Gallery tab, on the PC or phone.
+On an open model, **Duplicate** makes a separate copy to change, and **New from this prompt** puts a design's words back
+in the form to edit and generate afresh.
 **Select** picks several models to **Archive** (kept, but out of the gallery; see them under Archived) or **Delete**.
+**Activity** shows your fal.ai balance, what you've spent this month and in total, and each call; click one for details.
 
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a
@@ -54,8 +64,11 @@ Each person uses their own accounts. Nothing is shared through this repository.
 | What | Needed for | How to add it |
 |---|---|---|
 | **Claude** | Design, chat, prompt builder | No key. The app uses the Claude Code CLI you are signed in to, on your own plan. |
-| **fal.ai key** | Sculpted figures only | Make a key at fal.ai (Dashboard → API keys) and add credit. Then paste it in **Settings → fal.ai key**, or in the box that appears when you pick a paid figure tier. |
+| **fal.ai key** | Sculpted figures only | Make a key at fal.ai (Dashboard → API keys) and add credit. Then add it in **Settings → Keys and accounts**. Settings shows only that a key is saved and its last 4 characters. |
 | **Bambu Studio** | Opening, slicing, print time | No key. Set its path in Settings if it isn't found. |
+
+**Settings** also holds the form's defaults (Claude model, review rounds, max colors, art width and shape, figure
+tier and height, and more) and **My magnets** (6 × 2 mm to start), which every magnet pocket uses.
 
 The fal.ai key is saved only in `data/settings.json` on your PC. That folder is excluded from git, and the key is
 never sent to the browser. If you'd rather not keep the key on disk, set the `FAL_KEY` environment variable
@@ -63,7 +76,7 @@ before `npm start`.
 
 ## Phone access
 Run `tailscale serve --bg --https=3456 http://127.0.0.1:3456` once. The app then works on any device in your
-tailnet (`/browse.html` is a light model browser). It is never exposed to the internet.
+tailnet, laid out for the phone screen. It is never exposed to the internet.
 
 ## More
 - [Full guide](docs/GUIDE.md): figure tiers and prices, colors, limits.

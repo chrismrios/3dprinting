@@ -1,0 +1,9 @@
+/* Material Symbols Rounded (Google, Apache License 2.0), only the icons this app uses.
+   Stored here so the app loads nothing from Google. To add an icon, fetch a new subset with its name. */
+@font-face { font-family:"Material Symbols Rounded"; font-style:normal; font-weight:400; font-display:block;
+  src:url(material-symbols-rounded.woff2) format("woff2"); }
+.i { font-family:"Material Symbols Rounded"; font-weight:normal; font-style:normal; font-size:20px; line-height:1;
+  letter-spacing:normal; text-transform:none; display:inline-block; white-space:nowrap; direction:ltr;
+  font-feature-settings:"liga"; -webkit-font-smoothing:antialiased; vertical-align:-4px; user-select:none;
+  font-variation-settings:"FILL" 0, "wght" 400, "GRAD" 0, "opsz" 20; }
+.i.fill { font-variation-settings:"FILL" 1, "wght" 400, "GRAD" 0, "opsz" 20; }

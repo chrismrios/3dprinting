@@ -437,15 +437,20 @@ async function download(url, signal) {
  *  more than one photo. */
 export const ENGINES = {
   test: { label: "Quick test · TRELLIS", price: 0.02, colorPrice: 0.02, multi: "combine",
-    note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier." },
+    note: "Rough shape, nearly free. Use it to check a photo works before paying for a better tier.",
+    photos: "1–4, any angles (blended)", colorInfo: "Yes, no extra cost", bestFor: "Checking a photo works before paying more" },
   draft: { label: "Draft · Tripo H3.5", price: 0.3, colorPrice: 0.4, multi: "tripo",
-    note: "Clean, solid shape. Uses your Front photo, plus Left side, Back and Right side photos in that order (a Back photo needs a Left side one too)." },
+    note: "Clean, solid shape. Uses your Front photo, plus Left side, Back and Right side photos in that order (a Back photo needs a Left side one too).",
+    photos: "1–4: Front, then Left side, Back, Right side", colorInfo: "Yes, +$0.10", bestFor: "Clean, solid figures; the usual choice" },
   blend: { label: "Blend · TRELLIS.2", price: 0.3, colorPrice: 0.3, multi: "combine",
-    note: "Blends all your photos into one shape, any angles, no order needed. Color costs nothing extra. Price is fal's estimate." },
+    note: "Blends all your photos into one shape, any angles, no order needed. Color costs nothing extra. Price is fal's estimate.",
+    photos: "1–4, any angles, no order", colorInfo: "Yes, no extra cost", bestFor: "Several casual photos from different sides" },
   detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colorPrice: 0.55, multi: "tripo",
-    note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges." },
+    note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges.",
+    photos: "1–4: Front, then Left side, Back, Right side", colorInfo: "Yes, +$0.10", bestFor: "Faces, fur and sharp edges" },
   best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, colorPrice: 1.4, extraViews: 0.2, colorExtraViews: 0.6, multi: "views",
-    note: "Top quality. Mark which side each photo shows; a straight front and a straight back photo help most." },
+    note: "Top quality. Mark which side each photo shows; a straight front and a straight back photo help most.",
+    photos: "1–4, each marked Front, Back, Left or Right", colorInfo: "Yes, +$0.80", bestFor: "The best shape and detail" },
 };
 /** What a job will cost: one model, or one per photo when perPhoto is set on a single-photo tier. */
 export function engineCost(engine, photos, perPhoto, color, extraViews = photos - 1) {

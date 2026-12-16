@@ -50,6 +50,27 @@ export function addSpend(entry, estimate) {
   writeJson(SPENDING, entries);
   return id;
 }
+// ---------- activity: every generation and prompt-builder call, with its service, time, result and cost ----------
+const ACTIVITY = join(DATA, "activity.json");
+const MAX_ACTIVITY = 3000;
+export function logActivity(entry) {
+  mkdirSync(DATA, { recursive: true });
+  const list = existsSync(ACTIVITY) ? readJson(ACTIVITY) : [];
+  list.push({ id: randomUUID(), ...entry });
+  writeJson(ACTIVITY, list.slice(-MAX_ACTIVITY));
+}
+/** Newest first. Paid runs from before this log existed come from the spending log, so the history is complete. */
+export function activity(estimate) {
+  const list = existsSync(ACTIVITY) ? readJson(ACTIVITY) : [];
+  const covered = new Set(list.flatMap((e) => e.spendIds || []));
+  const since = list[0]?.at || "9999";
+  const older = spending(estimate).filter((e) => !covered.has(e.id) && e.at < since).map((e) => ({
+    id: e.id || e.at, at: e.at, mode: "sculpt", name: e.name, projectId: e.projectId, service: "fal.ai", engine: e.engine, color: e.color,
+    cost: e.cost, status: "ok", note: e.rebuilt ? "From before the activity log: cost worked out from the model's settings." : "From before the activity log.",
+  }));
+  return [...older, ...list].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 /** The model a run was for, once that model is saved: the gallery shows each model's cost from this. */
 export function tagSpend(ids, projectId) {
   if (!ids.length || !existsSync(SPENDING)) return;
@@ -65,8 +86,25 @@ export function getSettings() {
 /** What the browser may see: never the keys themselves. */
 export function publicSettings() {
   const s = getSettings();
-  return { bambuPath: s.bambuPath, fal: !!(s.falKey || process.env.FAL_KEY), magnet: myMagnet() };
+  const key = s.falKey || process.env.FAL_KEY || "";
+  // Never the key itself: only that one is saved and its last 4 characters, so the user can tell which one.
+  return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
+    magnet: myMagnet(), defaults: { ...DEFAULTS, ...(s.defaults || {}) } };
 }
+/** Starting values for the create form; the user changes them in Settings. */
+export const DEFAULTS = {
+  model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together",
+  artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHole: 0,
+  engine: "draft", figHeight: 80, figColor: false, figColors: 3,
+};
+const DEFAULT_CHECK = {
+  model: (v) => ["opus", "sonnet"].includes(v), reviews: (v) => Number.isInteger(v) && v >= 0 && v <= 4,
+  maxColors: (v) => Number.isInteger(v) && v >= 0 && v <= 4, glue: (v) => typeof v === "boolean", layout: (v) => ["together", "plates"].includes(v),
+  artWidth: (v) => v >= 15 && v <= 250, artShape: (v) => ["outline", "circle", "rounded", "rect"].includes(v), artColors: (v) => Number.isInteger(v) && v >= 1 && v <= 4,
+  artMagnet: (v) => typeof v === "boolean", artHole: (v) => v >= 0 && v <= 15,
+  engine: (v) => typeof v === "string" && /^[a-z]+$/.test(v), figHeight: (v) => v >= 10 && v <= 250, figColor: (v) => typeof v === "boolean",
+  figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4,
+};
 /** The user's magnets (disc diameter × thickness, mm): magnet pockets use them unless told otherwise. */
 export function myMagnet() {
   const m = getSettings().magnet || {};
@@ -82,6 +120,15 @@ export function saveSettings(input = {}) {
     const dia = +input.magnet.dia, thick = +input.magnet.thick;
     if (!(dia >= 2 && dia <= 60 && thick >= 0.5 && thick <= 10)) throw new Error("magnet size: diameter 2–60 mm, thickness 0.5–10 mm");
     s.magnet = { dia, thick };
+  }
+  if (input.defaults && typeof input.defaults === "object") {
+    const d = { ...(s.defaults || {}) };
+    for (const [k, v] of Object.entries(input.defaults)) {
+      if (!DEFAULT_CHECK[k]) continue;
+      if (!DEFAULT_CHECK[k](v)) throw new Error(`default ${k}: ${JSON.stringify(v)} is not allowed`);
+      d[k] = v;
+    }
+    s.defaults = d;
   }
   // An empty field keeps the saved key; "-" clears it.
   for (const k of ["falKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
@@ -218,6 +265,18 @@ export function copyVersion(id, n) {
   const meta = { ...readJson(join(src, "meta.json")), n: m, parent: +n, created: new Date().toISOString(), updated: undefined, undo: 0, rating: 0, printResult: "untested", notes: "" };
   writeJson(join(d, "meta.json"), meta);
   return meta;
+}
+/** A separate new model from one version of another: its files, settings and pictures; not its chat or ratings. */
+export function duplicateProject(id, n, name) {
+  const from = getProject(id), src = dir(id, n);
+  if (!existsSync(join(src, "meta.json"))) throw new Error("no such version");
+  const p = createProject(name || `${from.name} (copy)`, from.kind), d = dir(p.id, 1);
+  mkdirSync(d, { recursive: true });
+  for (const f of VERSION_FILES) if (existsSync(join(src, f))) cpSync(join(src, f), join(d, f));
+  const meta = { ...readJson(join(src, "meta.json")), n: 1, parent: undefined, created: new Date().toISOString(), updated: undefined, undo: 0, rating: 0, printResult: "untested", notes: "", copiedFrom: { id, n: +n } };
+  writeJson(join(d, "meta.json"), meta);
+  for (const f of ["slice.json"]) if (existsSync(join(src, f))) cpSync(join(src, f), join(d, f));
+  return { projectId: p.id, n: 1 };
 }
 export function deleteVersion(id, n) {
   rmSync(dir(id, n), { recursive: true, force: true });

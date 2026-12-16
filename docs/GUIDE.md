@@ -8,7 +8,7 @@ Make, view, rate and remake 3D models for a Bambu Lab P2S + 4-color AMS, from yo
 - **✨ button** (under the Describe box): your words in, and a small Claude model (Haiku, through your Claude
   subscription) writes what each kind needs. Raised art gets a Gemini prompt for flat, bold art with lines thick
   enough for the chosen width; figures get three Gemini prompts (front, left side, back) of one design, ready for
-  Tripo; designs get the box rewritten as a full prompt (↩ Undo restores your words; Size and Colors default to Auto). Suggested settings apply with one button.
+  Tripo; designs get the box rewritten as a full prompt (↩ Undo restores your words; Size defaults to Auto and Max colors to up to 4, used only as needed). Suggested settings apply with one button.
 - **Check print time** slices the model with Bambu Studio on this PC: total time, color changes and how much of the
   time they take, filament used and how much ends up in the model.
 - **Send to printer** hands the sliced file to Bambu Connect (Bambu's official route for other apps; install it on
@@ -18,9 +18,8 @@ Make, view, rate and remake 3D models for a Bambu Lab P2S + 4-color AMS, from yo
 ## Start
 Double-click `start.cmd`, or run `npm start` and open http://localhost:3456.
 
-**On your phone (Tailscale):** `https://<this-pc>.<your-tailnet>.ts.net:3456/browse.html` is a simple model browser (the server prints the exact link when it starts)
-(view in 3D, rate, download, or open the model in Bambu Studio on the PC); the full app is at the same address
-without `/browse.html`. It is reachable only from devices on your tailnet. Set up once with
+**On your phone (Tailscale):** the same app at `https://<this-pc>.<your-tailnet>.ts.net:3456` (the server prints the exact link
+when it starts), laid out for a phone: Create, Gallery, Activity and Settings. It is reachable only from devices on your tailnet. Set up once with
 `tailscale serve --bg --https=3456 http://127.0.0.1:3456`; undo with `tailscale serve --https=3456 off`.
 
 Needs Node 22+, Bambu Studio, and the Claude Code CLI signed in (generation uses your Claude plan's usage).
@@ -75,7 +74,7 @@ things. Everything is kept in `data/projects/`. Editing the Sculta script by han
   notes from failed prints.
 - Every model reports its estimated color changes and purge waste. Figurines whose colors run the whole
   height cost hundreds of swaps; flat designs with color only in the top layers cost a handful.
-- For a fridge magnet, a 12 × 3 mm disc magnet fits the default pocket settings. Glue it in with CA glue.
+- Magnet pockets use **My magnets** from Settings (6 × 2 mm to start): 0.3 mm wider and 0.2 mm deeper than the magnet. Glue it in with CA glue.
 
 ## Limits
 - Print checks cover size, watertightness and floating pieces. They do not check overhangs or wall

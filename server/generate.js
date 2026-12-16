@@ -12,7 +12,8 @@ import * as store from "./store.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
 const MAX_ATTEMPTS = 4;
-const REVIEW_ROUNDS = 2;
+/** Render reviews Claude does after building: the user picks 0–4 (older pages send selfCheck true/false). */
+const reviewRounds = (job) => Math.max(0, Math.min(4, Number.isInteger(job.reviews) ? job.reviews : job.selfCheck === false ? 0 : 2));
 
 export function extractScript(reply) {
   const blocks = [...reply.matchAll(/```(?:sculta)?[^\n]*\n([\s\S]*?)```/g)].filter((m) => !/^```json/.test(m[0]));
@@ -143,9 +144,10 @@ async function design(job, emit, signal) {
   if (!job.prompt?.trim() && !job.images?.length) throw new Error("describe the model or attach a picture");
   const base = [...lessonsText(job.projectId), `Design this: ${job.prompt || "the object in the attached pictures"}`, store.magnetNote(),
     job.glue && "Make it as glue-together pieces: each color its own piece, printed separately and glued after (see Glue-together pieces)."].filter(Boolean).join("\n\n");
-  const result = await cadLoop({ base, images: job.images || [], model: job.model, reviews: job.selfCheck ? REVIEW_ROUNDS : 0, emit, signal });
+  const result = await cadLoop({ base, images: job.images || [], model: job.model, reviews: reviewRounds(job), emit, signal });
   const v = save(job, result, "design");
-  if (job.glue) store.setLayout(v.projectId, v.n, "plates"); // glued pieces print one plate per color
+  // Glued pieces print one plate per color; otherwise the user's default layout (Settings) applies to multi-piece designs.
+  if (job.glue || (store.publicSettings().defaults.layout === "plates" && store.getProject(v.projectId).versions.at(-1)?.pieces > 1)) store.setLayout(v.projectId, v.n, "plates");
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 
@@ -193,7 +195,9 @@ async function sculpt(job, emit, signal) {
         if (unused.length) notes.push({ level: "warn", text: `Tripo takes photos in the order front, left side, back, right side with none missing, so it did not use your ${unused.join(" and ")} photo. Add a Left side photo, or use Blend or Best, which take any sides` });
       }
       const cost = engineCost(s.engine, set.length, false, s.color, e.multi === "views" ? viewSet(set).views.length : 0);
-      spends.push(store.addSpend({ engine: s.engine, color: !!s.color, cost, name: job.name || "Figure" }, spendEstimate));
+      const spendId = store.addSpend({ engine: s.engine, color: !!s.color, cost, name: job.name || "Figure" }, spendEstimate);
+      spends.push(spendId);
+      emit({ type: "spend", id: spendId, cost, engine: s.engine }); // for the activity log
       candidates.push({ mesh, notes, cost, label: `${e.label}${s.color ? " with color" : ""}${tag}` });
     }
   }
@@ -278,7 +282,7 @@ async function chat(job, emit, signal) {
     ].filter(Boolean).join("\n\n");
     const out = await cadLoop({
       base, images: [...images, ...(preview ? [png(preview)] : []), ...attached], model: job.model,
-      reviews: job.selfCheck ? 1 : 0, answerOk: true, emit, signal,
+      reviews: Math.min(reviewRounds(job), 2), answerOk: true, emit, signal,
     });
     if (out.answer) reply = out.answer;
     else { reply = out.summary || "Updated."; result = { ...out, summary: out.summary }; }

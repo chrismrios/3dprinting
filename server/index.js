@@ -14,7 +14,7 @@ import { sliceVersion, sliceSummary, sendToBambuConnect, hasBambuConnect } from 
 import { buildPrompt } from "./assist.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const jobs = new Map();
 
 // Besides localhost, accept this machine's own Tailscale name (reached via "tailscale serve", tailnet only).
@@ -62,12 +62,33 @@ function startJob(input) {
   generate(input, emit, job.abort.signal)
     .catch((err) => emit({ type: "error", text: job.abort.signal.aborted ? "Cancelled" : err.message }))
     .finally(() => {
+      try { store.logActivity(activityEntry(input, job)); } catch (err) { console.error("activity log:", err.message); }
       job.finished = true;
       for (const res of job.listeners) res.end();
       setTimeout(() => jobs.delete(job.id), 600000).unref();
     });
   return job.id;
 }
+
+/** One line of the activity log for a finished job: what ran, on which service, how long, what it cost. */
+function activityEntry(input, job) {
+  const done = job.events.find((e) => e.type === "done"), err = job.events.find((e) => e.type === "error");
+  const spends = job.events.filter((e) => e.type === "spend");
+  const mode = input?.mode, claude = ["cad", "chat"].includes(mode) || (mode === "relief" && input.prompt?.trim());
+  const project = done?.projectId || input?.projectId;
+  let name = input?.name || "";
+  try { if (project) name = store.getProject(project).name; } catch { /* deleted since */ }
+  return {
+    at: new Date(job.started).toISOString(), ms: Date.now() - job.started, mode, name, projectId: project, n: done?.n ?? input?.n,
+    service: mode === "sculpt" && input.sculpt?.engine !== "import" ? "fal.ai" : claude ? "Claude" : "This PC",
+    model: claude ? input.model || "opus" : undefined, engine: mode === "sculpt" ? input.sculpt?.engine : undefined, color: mode === "sculpt" ? !!input.sculpt?.color : undefined,
+    reviews: ["cad", "chat"].includes(mode) ? reviewsOf(input) : undefined,
+    prompt: String(input?.prompt || input?.message || "").slice(0, 300),
+    cost: spends.reduce((s, e) => s + (e.cost || 0), 0), spendIds: spends.map((e) => e.id),
+    status: done ? "ok" : job.abort.signal.aborted ? "cancelled" : "failed", error: done ? undefined : err?.text,
+  };
+}
+const reviewsOf = (input) => (Number.isInteger(input?.reviews) ? input.reviews : input?.selfCheck === false ? 0 : 2);
 
 function openInBambu(id, n) {
   const model = store.versionFile(id, n, "model.3mf");
@@ -83,7 +104,16 @@ async function api(req, res, path) {
   const [a, id, b, n, c] = parts;
   const m = req.method;
   if (a === "settings" && m === "GET") return send(res, 200, { ...store.publicSettings(), engines: ENGINES, bambuConnect: hasBambuConnect() });
-  if (a === "assist" && m === "POST") return send(res, 200, await buildPrompt(await body(req)));
+  if (a === "assist" && m === "POST") {
+    const input = await body(req), at = new Date().toISOString(), t = Date.now();
+    const entry = { at, mode: "assist", kind: input.kind, service: "Claude", model: process.env.ASSIST_MODEL || "haiku", prompt: String(input.idea || "").slice(0, 300), cost: 0 };
+    try { const out = await buildPrompt(input); store.logActivity({ ...entry, ms: Date.now() - t, status: "ok", name: out.name }); return send(res, 200, out); }
+    catch (err) { store.logActivity({ ...entry, ms: Date.now() - t, status: "failed", error: err.message }); throw err; }
+  }
+  if (a === "activity" && m === "GET") {
+    const entries = store.activity(spendEstimate);
+    return send(res, 200, { entries, balance: await falBalance() });
+  }
   if (a === "spending" && m === "GET") {
     const entries = store.spending(spendEstimate);
     return send(res, 200, { total: entries.reduce((s, e) => s + e.cost, 0), runs: entries.length, balance: await falBalance(), recent: entries.slice(-20).reverse() });
@@ -102,6 +132,7 @@ async function api(req, res, path) {
       if (!c && m === "DELETE") return store.deleteVersion(id, n), send(res, 200, {});
       if (c === "undo" && m === "POST") return send(res, 200, store.undoVersion(id, n));
       if (c === "copy" && m === "POST") return send(res, 200, store.copyVersion(id, n));
+      if (c === "duplicate" && m === "POST") return send(res, 200, store.duplicateProject(id, n, (await body(req)).name));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
       if (c === "layout" && m === "PUT") return send(res, 200, store.setLayout(id, n, (await body(req)).layout));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
@@ -172,6 +203,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv
   const port = +process.env.PORT || 3456;
   createApp().listen(port, "127.0.0.1", () => {
     console.log(`Print Studio: http://localhost:${port}`);
-    for (const h of HOSTS) if (h.endsWith(".ts.net")) console.log(`On your tailnet: https://${h}:${port}  (phone browser: /browse.html)`);
+    for (const h of HOSTS) if (h.endsWith(".ts.net")) console.log(`On your tailnet: https://${h}:${port}  (works on phones too)`);
   });
 }

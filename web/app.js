@@ -6,7 +6,9 @@ const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const viewer = createViewer($("#viewer"));
 const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], picsByKind: {}, chatPics: [] };
-const KIND_ICON = { design: "🔧", art: "🪙", sculpt: "🐕" };
+const KIND_ICON = { design: "architecture", art: "palette", sculpt: "toys" };
+const KIND_NAME = { design: "Design", art: "Raised art", sculpt: "Figure" };
+const icon = (name, cls = "") => el("span", { className: `i ${cls}`.trim(), textContent: name });
 const CHAT_HINT = {
   design: "Make the lip 2 mm taller and add a 6 mm notch for the cable… or ask a question",
   art: "Make it a 50 mm round keychain with a 4 mm hole… or ask a question",
@@ -58,6 +60,21 @@ function showPics(list, box) {
   if (box.id === "picList") updateEngine();
 }
 const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
+/** Pictures can be dropped on the form's drop box or on the chat box, as well as chosen. */
+const isPicture = (f) => /^image\/(png|jpeg|webp)$/.test(f.type);
+function dropTarget(zone, onFiles) {
+  zone.addEventListener("dragover", (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === "file")) { e.preventDefault(); zone.classList.add("over"); } });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault(); zone.classList.remove("over");
+    const files = [...e.dataTransfer.files], pics = files.filter(isPicture);
+    if (files.length && !pics.length) return toast("Drop PNG, JPEG or WebP pictures");
+    guard(onFiles)(pics);
+  });
+}
+// A file dropped anywhere else must not open in the browser and lose the page.
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => e.preventDefault());
 
 // ---------- kinds ----------
 // One box per type; each type keeps its own text. ✨ improves a design prompt in place, or writes Gemini
@@ -103,34 +120,53 @@ $("#bGo").onclick = guard(async () => {
       $("#prompt").value = r.prompt || undoText;
       $("#bUndo").hidden = false;
       if (r.questions?.length) out.push(el("p", { className: "muted", textContent: "Worth checking: " + r.questions.join(" · ") }));
-    } else if (kind === "art") {
-      out.push(copyBlock("Prompt for Gemini", r.prompt || ""));
-      out.push(el("p", { className: "muted", textContent: "Make the picture in Gemini, save it, then add it under Picture below." }));
+      if (r.tips?.length) out.push(el("ul", { className: "muted" }, ...r.tips.map((t) => el("li", { textContent: t }))));
+      $("#bOut").replaceChildren(...out);
+      toast("Prompt improved: edit it if you like, then Generate");
     } else {
-      for (const [k, label] of [["front", "Front view"], ["side", "Left side view"], ["back", "Back view"]]) if (r.prompts?.[k]) out.push(copyBlock(`Gemini · ${label}`, r.prompts[k]));
-      out.push(el("p", { className: "muted", textContent: "Make all three in the same Gemini chat so the character stays the same, add them under Photos, and mark them Front, Left side and Back." }));
+      // Picture prompts open in a popup to copy; the suggested settings are set on the form at once, and listed.
+      const changed = applySuggested(kind, r.settings || {});
+      const steps = kind === "art"
+        ? ["Copy the prompt and paste it into Gemini.", "Save the picture it makes.", "Drop it in the Picture box and press Generate."]
+        : ["Paste each prompt into the same Gemini chat, in order, so the figure stays the same.", "Save the three pictures.", "Drop them in the Photos box and mark them Front, Left side and Back."];
+      const body = [el("ol", {}, ...steps.map((t) => H("li", t)))];
+      if (kind === "art") body.push(copyBlock("Prompt for Gemini", r.prompt || ""));
+      else for (const [k, label] of [["front", "Front view"], ["side", "Left side view"], ["back", "Back view"]]) if (r.prompts?.[k]) body.push(copyBlock(`Gemini · ${label}`, r.prompts[k]));
+      if (changed.length) body.push(H("h3", "Set on the form for you"), list(...changed), H("p", "Change any of them before you press Generate."));
+      if (r.tips?.length) body.push(H("h3", "Tips"), list(...r.tips));
+      const title = kind === "art" ? "Picture prompt for Gemini" : "Picture prompts for Gemini";
+      showInfo(title, body);
+      $("#bOut").replaceChildren(el("button", { type: "button", className: "ghost", onclick: () => showInfo(title, body) }, icon("open_in_new"), ` Show the ${kind === "art" ? "prompt" : "prompts"} again`));
     }
-    const st = r.settings || {};
-    if (kind !== "design" && Object.keys(st).length) out.push(el("button", { type: "button", className: "wide", textContent: "Apply suggested settings", onclick: () => applySuggested(kind, st) }));
-    if (r.tips?.length) out.push(el("ul", { className: "muted" }, ...r.tips.map((t) => el("li", { textContent: t }))));
-    $("#bOut").replaceChildren(...out);
-    if (kind === "design") toast("Prompt improved: edit it if you like, then Generate");
   } finally {
     btn.disabled = false; $("#bGoText").textContent = BOX[kind].ai;
   }
 });
 $("#bUndo").onclick = () => { if (undoText !== null) $("#prompt").value = undoText; undoText = null; $("#bUndo").hidden = true; $("#bOut").replaceChildren(); };
+/** Sets the form to the builder's suggestions and returns what changed, in words. */
 function applySuggested(kind, s) {
+  const changed = [];
   // A select only takes a value it offers; anything else would blank it.
-  const set = (id, v) => { const e = $(id); if (v === undefined || v === null || !e) return; if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return; e.value = v; };
-  if (kind === "art") { set("#widthMm", s.widthMm); set("#backing", s.backing); set("#style", s.style); set("#colors", s.colors); if (s.magnetDia !== undefined) setMagnet(+s.magnetDia); set("#holeDia", s.holeDia); widthHint(); }
+  const set = (id, v, label, unit = "") => {
+    const e = $(id);
+    if (v === undefined || v === null || !e) return;
+    if (e.tagName === "SELECT" && ![...e.options].some((o) => o.value === String(v))) return;
+    if (String(e.value) === String(v)) return;
+    e.value = v;
+    changed.push(`${label}: ${e.tagName === "SELECT" ? e.selectedOptions[0].textContent : v + unit}`);
+  };
+  if (kind === "art") {
+    set("#widthMm", s.widthMm, "Width", " mm"); set("#backing", s.backing, "Shape"); set("#style", s.style, "Top"); set("#colors", s.colors, "Colors");
+    if (s.magnetDia !== undefined) { const was = $("#magnetChoice").value; setMagnet(+s.magnetDia); if ($("#magnetChoice").value !== was) changed.push(`Magnet: ${$("#magnetChoice").selectedOptions[0].textContent}`); }
+    set("#holeDia", s.holeDia, "Hang hole", " mm"); widthHint();
+  }
   if (kind === "sculpt") {
-    if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine);
-    if (s.color !== undefined) $("#color").checked = !!s.color;
-    set("#figColors", s.figColors); set("#heightMm", s.heightMm);
+    if (s.engine && state.settings?.engines?.[s.engine]) set("#engine", s.engine, "Quality");
+    if (s.color !== undefined && $("#color").checked !== !!s.color) { $("#color").checked = !!s.color; changed.push(s.color ? "Color: on" : "Color: off"); }
+    set("#figColors", s.figColors, "Number of colors"); set("#heightMm", s.heightMm, "Height", " mm");
     updateEngine();
   }
-  toast("Settings applied");
+  return changed;
 }
 
 function setKind(kind) {
@@ -175,7 +211,7 @@ function updateEngine() {
   }
   const sculpt = state.kind === "sculpt";
   $("#createBtn").hidden = sculpt && !connected;
-  $("#createBtn").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked, color).toFixed(2)}` : "Generate";
+  $("#createText").textContent = sculpt && tier ? `Generate · about $${cost(tier, photos, $("#perPhoto").checked, color).toFixed(2)}` : "Generate";
   [...$("#picList").children].forEach((span, i) => {
     span.querySelector("select")?.remove();
     if (!tagging) return;
@@ -206,10 +242,6 @@ async function loadSpending() {
   if (s.runs) parts.push(`spent here ${money(s.total)} on ${s.runs} model${s.runs === 1 ? "" : "s"} (list prices)`);
   $("#spendLine").textContent = parts.join(" · ");
   $("#spendLine").hidden = !parts.length;
-  $("#spendBox").hidden = !s.runs && s.balance === null;
-  $("#spendBox").replaceChildren(
-    el("p", { textContent: `${parts.join(" · ")}. The balance is what fal reports; the spending adds up fal's list price for each model generated here, so it can differ slightly from fal's bill.` }),
-    el("ul", {}, ...s.recent.map((e) => el("li", { textContent: `${new Date(e.at).toLocaleDateString()} · ${e.name || e.engine} · ${state.settings?.engines?.[e.engine]?.label || e.engine}${e.color ? " with color" : ""} · ${money(e.cost)}` }))));
 }
 
 /** The magnet menu fills the pocket size: none, the user's own magnets (from Settings), or a size typed in. */
@@ -237,17 +269,24 @@ async function loadSettings() {
       textContent: `${t.label} — $${t.price.toFixed(2)}${t.extraViews ? ` ($${(t.price + t.extraViews).toFixed(2)} with extra views)` : ""}${s.fal ? "" : " · not connected"}` })),
     el("option", { value: "import", textContent: "Use a model file I already have — free" }));
   $("#engine").value = keep in s.engines || keep === "import" ? keep : "draft";
+  $("#defEngine").replaceChildren(...Object.entries(s.engines).map(([v, t]) => el("option", { value: v, textContent: `${t.label} — $${t.price.toFixed(2)}` })));
   updateEngine();
 }
-$("#connectBtn").onclick = guard(async () => {
-  const key = $("#connectKey").value.trim();
-  if (!key) throw new Error("Paste your fal.ai key");
-  await api("settings", "PUT", { falKey: key });
-  $("#connectKey").value = "";
-  await loadSettings();
-  toast("fal.ai connected");
-});
-$("#connectKey").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#connectBtn").click(); } };
+/** The create form's starting values, from Settings → defaults. */
+function applyDefaults() {
+  const d = state.settings?.defaults;
+  if (!d) return;
+  const set = (id, v) => { const e = $(id); if (e.type === "checkbox") e.checked = !!v; else e.value = v; };
+  set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
+  set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#holeDia", d.artHole);
+  $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; showMagnetChoice();
+  if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
+  set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
+  showReviews(); widthHint(); updateEngine();
+}
+const showReviews = () => { const n = +$("#reviews").value; $("#reviewsOut").textContent = n ? String(n) : "off"; };
+$("#reviews").oninput = showReviews;
+$("#connectGo").onclick = () => { setTab("settings"); $("#falReplace").click(); };
 
 // ---------- library: search, filter, sort, select several ----------
 const lib = { all: [], picked: new Set(), selecting: false };
@@ -259,27 +298,31 @@ async function loadLibrary() {
 function drawLibrary() {
   const view = libView(), shown = arrange(lib.all, view), archivedView = view.kind === "archived";
   const live = lib.all.filter((p) => !p.archived).length, archived = lib.all.length - live;
-  $("#libTotal").textContent = `${live}${archived ? ` · ${archived} archived` : ""}`;
-  $("#libArchive").textContent = archivedView ? "Restore" : "Archive";
+  $("#libTotal").textContent = live || "";
+  $("#libSummary").textContent = `${live} model${live === 1 ? "" : "s"}${archived ? ` · ${archived} archived` : ""}${lib.all.some((p) => p.cost) ? ` · $${lib.all.reduce((t, p) => t + (p.cost || 0), 0).toFixed(2)} spent on figures` : ""}`;
+  $("#libArchiveText").textContent = archivedView ? "Restore" : "Archive";
   $("#libEmpty").hidden = shown.length > 0;
   $("#libEmpty").textContent = archivedView ? "Nothing archived. Archive models you want to keep but not see." : lib.all.length ? "No models match." : "No models yet.";
   $("#library").replaceChildren(...shown.map((p) => el("li", {
     className: [p.id === state.project?.id && !lib.selecting ? "on" : "", lib.picked.has(p.id) ? "picked" : ""].join(" "),
+    title: lib.selecting ? "Click to select" : `Open ${p.name}`,
     onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id))),
   },
   ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : []),
-  p.latest ? thumbImage(p, "libthumb", 40) : el("span", { className: "icon", textContent: KIND_ICON[p.kind] || "🔧" }),
-  el("div", { className: "grow" }, el("div", { textContent: p.name }), el("div", { className: "muted", textContent: `${p.versions} version${p.versions === 1 ? "" : "s"}${p.rating ? " · " + "★".repeat(p.rating) : ""}${p.cost ? ` · $${p.cost.toFixed(2)}` : ""}` })),
-  ...(lib.selecting ? [] : [el("button", { className: "del", title: "Delete", textContent: "×", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) })]))));
+  p.latest ? thumbImage(p, "libthumb") : el("div", { className: "noThumb" }, icon(KIND_ICON[p.kind] || "architecture")),
+  el("div", { className: "meta" }, el("b", { textContent: p.name }),
+    el("div", { className: "muted" }, el("span", { className: "kindTag" }, icon(KIND_ICON[p.kind] || "architecture"), ` ${KIND_NAME[p.kind] || "Design"}`),
+      `${p.versions > 1 ? ` · ${p.versions} versions` : ""}${p.rating ? " · " + "★".repeat(p.rating) : ""}${p.cost ? ` · $${p.cost.toFixed(2)}` : ""}`)),
+  ...(lib.selecting ? [] : [el("button", { className: "del", title: "Delete", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }, icon("delete"))]))));
   const n = lib.picked.size;
-  $("#libCount").textContent = n ? `${n} selected` : "Tap models to select";
+  $("#libCount").textContent = n ? `${n} selected` : "Click models to select";
   $("#libArchive").disabled = $("#libDelete").disabled = !n;
 }
 function togglePick(id) { lib.picked.has(id) ? lib.picked.delete(id) : lib.picked.add(id); drawLibrary(); }
 function setSelecting(on) {
   lib.selecting = on; lib.picked.clear();
   $("#libActions").hidden = !on;
-  $("#libSelect").textContent = on ? "Done" : "Select";
+  $("#libSelectText").textContent = on ? "Done" : "Select";
   drawLibrary();
 }
 $("#libSelect").onclick = () => setSelecting(!lib.selecting);
@@ -305,6 +348,7 @@ async function deleteProject(p) {
 // ---------- project ----------
 async function openProject(id, n) {
   state.project = await api(`projects/${id}`);
+  setTab("create");
   const v = state.project.versions.find((x) => x.n === n) || state.project.versions.at(-1);
   await showVersion(v);
   await loadLibrary();
@@ -324,15 +368,16 @@ async function showVersion(v) {
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
   api(`projects/${state.project.id}/v/${v.n}/slice`).then((s) => { if (state.version !== v) return; if (s?.seconds) showPrint(s); else if (state.settings?.bambuPath) slice(v, true); }).catch(() => {});
-  $("#title").textContent = `${KIND_ICON[kind] || ""} ${state.project.name}`;
+  $("#title").replaceChildren(icon(KIND_ICON[kind] || "architecture"), ` ${state.project.name}`);
   $("#versions").replaceChildren(...state.project.versions.map((x) => el("button", {
     textContent: `v${x.n}${x.rating ? " ★" + x.rating : ""}${x.printResult === "good" ? " ✓" : x.printResult === "failed" ? " ✗" : ""}`,
     title: x.summary || x.prompt, className: x.n === v.n ? "on" : "", onclick: guard(() => showVersion(x)),
   })));
   $("#undoBtn").disabled = !v.undo;
   $("#summary").textContent = v.summary || v.prompt || "";
+  $("#reuseBtn").hidden = kind !== "design" || !v.prompt;
   // The color-change guess assumes one plate; with one plate per color Bambu's own numbers below say it.
-  showChecks(v.layout === "plates" ? v.checks.filter((c) => !/color changes/.test(c.text)) : v.checks);
+  showChecks(v.layout === "plates" ? (v.checks || []).filter((c) => !/color changes/.test(c.text)) : v.checks || []);
   // One dot per filament color, with the parts that use it.
   const byColor = new Map();
   for (const p of v.parts) byColor.set(p.color.toLowerCase(), [...(byColor.get(p.color.toLowerCase()) || []), p.name]);
@@ -549,7 +594,7 @@ $("#createForm").onsubmit = guard(async (event) => {
   const kind = state.kind, job = { name: $("#name").value };
   if (kind === "design") {
     if (!$("#prompt").value.trim() && !state.pics.length) throw new Error("Describe it or add a picture");
-    Object.assign(job, { mode: "cad", prompt: [$("#prompt").value.trim(), +$("#bSize").value ? `Overall size about ${+$("#bSize").value} mm.` : "", +$("#bColors").value ? `Use ${+$("#bColors").value} color${+$("#bColors").value > 1 ? "s" : ""}.` : ""].filter(Boolean).join("\n"), model: $("#model").value, selfCheck: $("#selfCheck").checked, glue: $("#glue").checked,
+    Object.assign(job, { mode: "cad", prompt: [$("#prompt").value.trim(), +$("#bSize").value ? `Overall size about ${+$("#bSize").value} mm.` : "", +$("#bColors").value === 1 ? "Use one color." : +$("#bColors").value ? `Use at most ${+$("#bColors").value} colors, and fewer if the object does not need them.` : ""].filter(Boolean).join("\n"), model: $("#model").value, reviews: +$("#reviews").value, glue: $("#glue").checked,
       images: await Promise.all(state.pics.map((p) => asImage(p.file))) });
   }
   if (kind === "art") {
@@ -597,7 +642,7 @@ $("#sendBtn").onclick = guard(async () => {
   $("#chat").scrollTop = $("#chat").scrollHeight;
   $("#chatInput").value = "";
   try {
-    const done = await run({ mode: "chat", projectId: project.id, n: version.n, message, images, model: $("#model").value, selfCheck: $("#selfCheck").checked });
+    const done = await run({ mode: "chat", projectId: project.id, n: version.n, message, images, model: $("#model").value, reviews: +$("#reviews").value });
     state.chatPics.length = 0;
     showPics(state.chatPics, $("#chatPics"));
     await openProject(project.id, done.n);
@@ -621,6 +666,25 @@ $("#runBtn").onclick = guard(async () => {
 });
 $("#undoBtn").onclick = guard(async () => { const m = await api(`projects/${state.project.id}/v/${state.version.n}/undo`, "POST", {}); await openProject(state.project.id, m.n); toast("Undone"); });
 $("#copyBtn").onclick = guard(async () => { const m = await api(`projects/${state.project.id}/v/${state.version.n}/copy`, "POST", {}); await openProject(state.project.id, m.n); toast(`Saved as v${m.n}; chat now refines v${m.n}`); });
+$("#dupBtn").onclick = guard(async () => {
+  const name = prompt("Name for the new model (a separate copy of this version)", `${state.project.name} (copy)`);
+  if (!name) return;
+  const r = await api(`projects/${state.project.id}/v/${state.version.n}/duplicate`, "POST", { name });
+  await openProject(r.projectId, r.n);
+  toast("Duplicated: changes here won't touch the original");
+});
+$("#reuseBtn").onclick = () => {
+  // A fresh design from this one's words: edit them, then Generate makes a new model.
+  const v = state.version, name = state.project.name;
+  state.project = null;
+  guard(showVersion)(null);
+  setKind("design");
+  $("#prompt").value = v.prompt || "";
+  $("#name").value = `${name} v2`; delete $("#name").dataset.auto;
+  if (v.layout === "plates" && v.pieces > 1) $("#glue").checked = /glue/i.test(v.summary || "");
+  $("#prompt").focus();
+  toast("Prompt in the form: change what you like, then Generate");
+};
 $("#deleteVersionBtn").onclick = guard(async () => {
   const { project, version } = state;
   const last = project.versions.length === 1;
@@ -639,7 +703,9 @@ $("#newBtn").onclick = guard(async () => {
   await showVersion(null);
   await loadLibrary();
   await loadSettings();
+  applyDefaults();
   setKind(state.kind);
+  setTab("create");
   if (phone()) $("#createForm").scrollIntoView({ behavior: "smooth" });
 });
 $("#kinds").onclick = (e) => { const b = e.target.closest("[data-kind]"); if (b) setKind(b.dataset.kind); };
@@ -649,7 +715,7 @@ $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
 /** Bambu Studio's own numbers for this version, once it has been sliced. */
 function showPrint(s) {
   const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
-  $("#sliceBtn").textContent = s?.seconds ? "Slice again" : "Check print time";
+  $("#sliceText").textContent = s?.seconds ? "Slice again" : "Check print time";
   if (!s?.seconds) { $("#printInfo").textContent = "Print time, color changes and filament come from Bambu Studio's own slicer."; return; }
   const color = (s.plates > 1 ? ` · ${s.plates} plates` : "") + (s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : " · no color changes");
   $("#printInfo").replaceChildren(el("b", { textContent: `${hm(s.seconds)}` }), `${color} · ${s.grams.toFixed(0)} g filament (${s.modelGrams.toFixed(1)} g in the model)`,
@@ -657,19 +723,19 @@ function showPrint(s) {
 }
 async function slice(v, quiet = false) {
   const btn = $("#sliceBtn"), id = state.project.id;
-  btn.disabled = true; btn.textContent = "Slicing in Bambu Studio…";
+  btn.disabled = true; $("#sliceText").textContent = "Slicing…";
   if (state.version === v) $("#printInfo").textContent = "Getting print time and filament from Bambu Studio…";
   try { const s = await api(`projects/${id}/v/${v.n}/slice`, "POST", {}); if (state.version === v) showPrint(s); }
   catch (e) { if (state.version === v) showPrint(null); if (!quiet) throw e; }
-  finally { if (state.version === v) { btn.disabled = false; btn.textContent = "Slice again"; } }
+  finally { if (state.version === v) { btn.disabled = false; $("#sliceText").textContent = "Slice again"; } }
 }
 $("#sliceBtn").onclick = guard(() => slice(state.version));
 $("#sendBtn2").onclick = guard(async () => {
   if (!state.settings?.bambuConnect) throw new Error("Install Bambu Connect on the PC first (bambulab.com/en/download/bambu-connect). It is Bambu's own way for other apps to send prints");
   const btn = $("#sendBtn2");
-  btn.disabled = true; btn.textContent = "Preparing…";
+  btn.disabled = true; btn.lastChild.textContent = " Preparing…";
   try { await api(`projects/${state.project.id}/v/${state.version.n}/send`, "POST", {}); toast("Opened in Bambu Connect on the PC: choose the printer and press Send"); }
-  finally { btn.disabled = false; btn.textContent = "Send to printer"; }
+  finally { btn.disabled = false; btn.lastChild.textContent = " Send to printer"; }
 });
 $("#openBtn").onclick = guard(async () => { await api(`projects/${state.project.id}/v/${state.version.n}/open`, "POST", {}); toast("Opening in Bambu Studio…"); });
 $("#renameBtn").onclick = guard(async () => {
@@ -679,21 +745,209 @@ $("#renameBtn").onclick = guard(async () => {
   await openProject(state.project.id, state.version.n);
 });
 $("#deleteBtn").onclick = guard(() => deleteProject(state.project));
-$("#settingsBtn").onclick = () => {
-  $("#bambuPath").value = state.settings.bambuPath;
-  $("#falKey").value = "";
-  $("#falKey").placeholder = state.settings.fal ? "saved" : "not set";
-  $("#magDia").value = mine().dia;
-  $("#magThick").value = mine().thick;
-  loadSpending();
-  $("#settings").showModal();
+// ---------- tabs ----------
+function setTab(name) {
+  for (const b of document.querySelectorAll("#tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.id === `tab-${name}`);
+  localStorage.tab = name;
+  if (name === "activity") guard(loadActivity)();
+  if (name === "settings") fillSettings();
+  if (name === "library") drawLibrary();
+}
+$("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
+
+// ---------- info popups: what each choice does ----------
+const H = (tag, text) => el(tag, { textContent: text });
+const list = (...items) => el("ul", {}, ...items.map((t) => H("li", t)));
+const INFO = {
+  kinds: ["The three types, and where colors come from", () => [
+    H("h3", "Design"),
+    H("p", "Claude writes a CAD script from your words and pictures, and the app builds it into exact shapes: stands, holders, boxes, signs, ornaments, parts. Claude gives each part its color in the script, so the colors are part of the design."),
+    list("Best for exact sizes, fits and anything functional", "Multi-piece designs and glue-together pieces work here only", "Change it by chat, or with Adjust (free, no AI)"),
+    H("h3", "Raised art"),
+    H("p", "No AI makes the shape. The app reduces your picture to up to 4 solid colors and stacks them as layers on a base, cut to the shape you pick. If you type a description, Claude only sets the options for you."),
+    list("Best for badges, magnets, keychains, coins, coasters", "Colors come from your picture; bold flat art works best"),
+    H("h3", "Figure"),
+    H("p", "An image-to-3D service on fal.ai sculpts the shape from your photos (paid, a few cents to $2). With “Color it” on, the service also returns the model's colors as a texture, and the app turns that texture into up to 4 solid filament colors painted onto the shape. With it off, the figure is one color."),
+    list("Best for animals, characters, organic shapes", "Comes back as one solid piece: glue-together pieces aren't available for figures"),
+  ]],
+  models: ["Claude models", () => [
+    H("p", "Both run on your Claude plan through Claude Code on this PC, so there's no per-model charge. Both read up to 4 pictures."),
+    infoTable(["", "Opus", "Sonnet"], [
+      ["Good at", "Tricky geometry, fits between parts, multi-piece and glue-together designs, long detailed prompts", "Simple shapes, quick tries, small changes in chat"],
+      ["Speed", "Slower", "Faster"],
+      ["Plan usage", "Uses more of your plan's limits", "Uses less"],
+    ]),
+    H("p", "The ✨ prompt button uses Claude Haiku, a small fast model, only to write prompts."),
+  ]],
+  reviews: ["Render reviews", () => [
+    H("p", "After building the model, Claude looks at a four-view render of it, along with the app's print checks (size, thin walls, floating parts, color changes), and fixes what it finds. Each round is one more look and fix."),
+    list("0: off, fastest. Fine for simple shapes", "1–2: catches most problems (2 is the default)", "3–4: for complex or multi-piece designs; each round adds about a minute"),
+    H("p", "Chat changes use up to 2 rounds."),
+  ]],
+  maxColors: ["Max colors", () => [
+    H("p", "The most filament colors Claude may use (the AMS holds 4). It's a limit, not a target: Claude uses fewer when the object doesn't need color, and a functional part is often best in one color."),
+    list("Up to 4 (as needed): Claude decides", "Up to 3 or 2: never more than that", "1 color: always one color"),
+    H("p", "Fewer colors print faster and waste less filament, because every color change purges some plastic."),
+  ]],
+  glue: ["Glue-together pieces", () => [
+    H("p", "Instead of printing all colors at once, each color becomes its own piece. The pieces print one plate per color, with no color changes, so prints are faster and waste less. Then you glue them."),
+    list("Claude adds snug joints: pegs 3–5 mm, sockets 0.1 mm wider per side and 0.5 mm deeper, two pegs or a non-round peg so nothing spins", "Inlays (a star, letters) drop into a recess 0.5–1 mm deep with 0.1 mm clearance", "Use a drop of super glue (CA)"),
+    H("p", "Design only. Raised art and figures print as one piece."),
+  ]],
+  layout: ["Together or one plate per color", () => [
+    list("Together, one plate: all pieces print at once and the printer changes color as it goes. One print, but slower and more purge waste", "One plate per color: pieces of the same color print together on their own plate, with no color changes at all. Several short prints, usually less time and filament in total"),
+    H("p", "Check print time shows Bambu Studio's own numbers for whichever you pick. The default is in Settings."),
+  ]],
+  magnet: ["Magnet pockets", () => {
+    const m = mine();
+    return [H("p", `A round pocket in the back, under the center. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. If the piece is too thin, it's made thicker so there's plastic above the magnet.`),
+      H("p", "Change your magnet size in Settings, or pick Other size for a one-off.")];
+  }],
+  figColor: ["Figure colors", () => [
+    H("p", "The 3D service returns the model's colors as a texture. The app reduces it to the number of colors you pick and paints those onto the shape as separate filament colors. You can change the number of colors later, free, in Adjust."),
+    H("p", "Color figures print much slower than one color, because the printer changes color on most layers."),
+  ]],
+  tiers: ["Figure quality tiers", () => {
+    const e = state.settings?.engines || {};
+    return [
+      infoTable(["Tier", "Price", "Color", "Photos", "Best for"], [
+        ...Object.values(e).map((t) => [t.label, `$${t.price.toFixed(2)}${t.extraViews ? ` (+$${t.extraViews.toFixed(2)} with extra views)` : ""}`, t.colorInfo || "", t.photos || "", t.bestFor || ""]),
+        ["Your own file", "Free", "From the file", "None (pictures kept for Claude)", "A GLB, OBJ or STL you already have"],
+      ]),
+      H("p", "Prices are fal.ai's list prices. Every tier returns one solid shape that the app makes printable (watertight, flat base, your height)."),
+    ];
+  }],
 };
-$("#settings").onclose = guard(async () => {
-  if ($("#settings").returnValue !== "save") return;
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, falKey: $("#falKey").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value } });
-  await loadSettings();
-  toast("Settings saved");
+function infoTable(head, rows) {
+  return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => H("th", h)))), el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((c, i) => el(i ? "td" : "th", { textContent: c }))))));
+}
+function showInfo(title, body) {
+  $("#infoTitle").textContent = title;
+  $("#infoBody").replaceChildren(...body);
+  $("#info").showModal();
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-info]");
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const [title, body] = INFO[b.dataset.info];
+  showInfo(title, body());
 });
+$("#infoClose").onclick = () => $("#info").close();
+$("#info").addEventListener("click", (e) => { if (e.target === $("#info")) $("#info").close(); }); // click outside closes
+
+// ---------- drag and drop ----------
+dropTarget($("#drop"), async (files) => {
+  if (state.kind === "art") state.pics.length = 0;
+  await addPics(state.pics, state.kind === "art" ? files.slice(0, 1) : files, MAX_PICS[state.kind], $("#picList"));
+});
+dropTarget($("#chatInput"), (files) => addPics(state.chatPics, files, 4, $("#chatPics")));
+
+// ---------- settings ----------
+function fillSettings() {
+  const s = state.settings;
+  if (!s) return;
+  for (const e of document.querySelectorAll("[data-def]")) {
+    const v = s.defaults[e.dataset.def];
+    if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
+  }
+  $("#magDia").value = mine().dia; $("#magThick").value = mine().thick;
+  $("#bambuPath").value = s.bambuPath;
+  $("#connectState").textContent = s.bambuConnect ? "Bambu Connect is installed: Send to printer works." : "Bambu Connect isn't installed, so Send to printer won't work. Open in Bambu Studio still does.";
+  showKey(false);
+}
+function showKey(entering) {
+  const s = state.settings;
+  $("#falState").textContent = s.fal ? `Connected · key ending ${s.falHint}${s.falFromEnv ? " (from the FAL_KEY environment variable)" : ""}` : "Not connected";
+  $("#falReplace").textContent = entering ? "Cancel" : s.fal ? "Replace" : "Add key";
+  $("#falRemove").hidden = !s.fal || s.falFromEnv || entering;
+  $("#falEntry").hidden = !entering;
+  $("#falKey").value = "";
+  if (entering) $("#falKey").focus();
+}
+$("#falReplace").onclick = () => showKey($("#falEntry").hidden);
+$("#falRemove").onclick = guard(async () => {
+  if (!confirm("Remove the saved fal.ai key? Figures won't work until you add one again.")) return;
+  await api("settings", "PUT", { falKey: "-" });
+  await loadSettings(); fillSettings(); toast("fal.ai key removed");
+});
+$("#settingsForm").onsubmit = guard(async (e) => {
+  e.preventDefault();
+  const defaults = {};
+  for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "num" in el.dataset ? +el.value : el.value;
+  const key = $("#falKey").value.trim();
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, ...(key && { falKey: key }) });
+  await loadSettings();
+  if (!state.project) applyDefaults(); // a form already in use keeps what's typed
+  fillSettings();
+  toast(key ? "Settings saved · fal.ai connected" : "Settings saved");
+});
+$("#resetDefaults").onclick = guard(async () => {
+  if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artHole: 0, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  await api("settings", "PUT", { defaults: app });
+  await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
+});
+
+// ---------- activity ----------
+const act = { entries: [], balance: null };
+const MODE = { cad: "New design", chat: "Chat change", relief: "Raised art", sculpt: "Figure", script: "Edited script", tune: "Adjust", assist: "Prompt builder" };
+const dur = (ms) => (ms == null ? "" : ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.floor(ms / 60000)} m ${Math.round((ms % 60000) / 1000)} s`);
+const money = (n) => `$${(n || 0).toFixed(2)}`;
+function serviceOf(e) {
+  if (e.service === "fal.ai") return ["payments", `fal.ai · ${state.settings?.engines?.[e.engine]?.label || e.engine || ""}${e.color ? " · color" : ""}`];
+  if (e.service === "Claude") return ["smart_toy", `Claude ${({ opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" })[e.model] || e.model || ""}${e.reviews ? ` · ${e.reviews} review${e.reviews > 1 ? "s" : ""}` : ""}`];
+  return ["print", "This PC"];
+}
+async function loadActivity() {
+  const r = await api("activity");
+  Object.assign(act, r);
+  drawActivity();
+}
+function drawActivity() {
+  const f = $("#actFilter").value, now = new Date(), month = (e) => { const d = new Date(e.at); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); };
+  const all = act.entries, paid = all.filter((e) => e.cost > 0);
+  const stat = (k, i, v, sub) => el("div", { className: "stat" }, el("div", { className: "k" }, icon(i), k), el("div", { className: "v", textContent: v }), el("div", { className: "s", textContent: sub }));
+  $("#actStats").replaceChildren(
+    stat("fal.ai balance", "payments", act.balance == null ? "—" : money(act.balance), act.balance == null ? (state.settings?.fal ? "fal didn't answer" : "No key yet") : "What fal reports now"),
+    stat("Spent this month", "receipt_long", money(paid.filter(month).reduce((t, e) => t + e.cost, 0)), `${paid.filter(month).length} paid run${paid.filter(month).length === 1 ? "" : "s"}`),
+    stat("Spent in total", "receipt_long", money(paid.reduce((t, e) => t + e.cost, 0)), `${paid.length} paid run${paid.length === 1 ? "" : "s"}, list prices`),
+    stat("Claude calls this month", "smart_toy", String(all.filter((e) => e.service === "Claude" && month(e)).length), "On your Claude plan"),
+  );
+  const shown = all.filter((e) => !f || (f === "paid" ? e.cost > 0 : f === "claude" ? e.service === "Claude" : f === "local" ? e.service === "This PC" : e.status !== "ok"));
+  $("#actEmpty").hidden = shown.length > 0;
+  const STATUS = { ok: ["check_circle", "Done"], failed: ["error", "Failed"], cancelled: ["close", "Cancelled"] };
+  $("#actTable tbody").replaceChildren(...shown.map((e) => {
+    const [si, sv] = serviceOf(e), [ri, rt] = STATUS[e.status] || ["help", e.status];
+    const d = new Date(e.at);
+    return el("tr", { onclick: () => activityDetails(e), title: "Details" },
+      el("td", { className: "when" }, H("div", d.toLocaleDateString(undefined, { month: "short", day: "numeric" })), el("div", { className: "sub", textContent: d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })),
+      el("td", {}, H("div", MODE[e.mode] || e.mode), ...(e.kind ? [el("div", { className: "sub", textContent: KIND_NAME[e.kind] || e.kind })] : [])),
+      el("td", {}, e.name || el("span", { className: "muted", textContent: "—" })),
+      el("td", {}, el("span", { className: "svc" }, icon(si), sv)),
+      el("td", { className: "num", textContent: dur(e.ms) }),
+      el("td", { className: `num ${e.cost > 0 ? "paid" : "muted"}`, textContent: e.cost > 0 ? money(e.cost) : e.service === "Claude" ? "plan" : "free" }),
+      el("td", {}, el("span", { className: `badge ${e.status}` }, icon(ri), rt)));
+  }));
+}
+function activityDetails(e) {
+  const [, sv] = serviceOf(e);
+  const rows = [
+    ["When", new Date(e.at).toLocaleString()], ["What", MODE[e.mode] || e.mode], ["Model", e.name || "—"], ["Service", sv],
+    ["Took", dur(e.ms) || "—"], ["Cost", e.cost > 0 ? `${money(e.cost)} (fal.ai list price)` : e.service === "Claude" ? "On your Claude plan" : "Free"],
+    ["Result", e.status === "ok" ? "Done" : e.status === "cancelled" ? "Cancelled" : "Failed"],
+    ...(e.error ? [["Error", e.error]] : []), ...(e.note ? [["Note", e.note]] : []),
+  ];
+  const table = infoTable(["", ""], rows);
+  table.querySelector("thead").remove();
+  const body = [table];
+  if (e.prompt) body.push(H("h3", e.mode === "chat" ? "Message" : "Prompt"), H("pre", e.prompt));
+  if (e.projectId && lib.all.some((p) => p.id === e.projectId)) body.push(el("button", { className: "primary wide", onclick: guard(async () => { $("#info").close(); await openProject(e.projectId, e.n); }) }, icon("open_in_new"), " Open this model"));
+  showInfo("Activity details", body);
+}
+$("#actFilter").onchange = drawActivity;
+$("#actRefresh").onclick = guard(loadActivity);
 
 setKind("design");
 /** A build started earlier (before going to the gallery, or on another device) shows its progress again and opens when done. */
@@ -707,8 +961,10 @@ async function resumeRunning() {
 }
 guard(async () => {
   await loadSettings();
+  applyDefaults();
   guard(resumeRunning)();
   await loadLibrary();
   loadSpending();
   if (location.hash.length > 1) await openProject(location.hash.slice(1));
+  else setTab(new URLSearchParams(location.search).get("tab") || (localStorage.tab && localStorage.tab !== "create" ? localStorage.tab : "create"));
 })();
