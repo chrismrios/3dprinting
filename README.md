@@ -58,6 +58,14 @@ in the rim's color. Pick the hole size (4 mm for a keyring, 5 mm for an ornament
 right by dragging the green ring on the 3D view, or with **Position** in the form or Adjust. **Hole inside** punches it through the border instead. The default
 is in Settings.
 
+## Raised art: making the picture
+Type what the picture shows, pick a **Style** (Traditional tattoo by default) and the **Words on it**, then press
+**✨ Prompt**. The app fills in a prompt for Gemini from a template: your colors, and the thinnest line (about
+0.8 mm) and smallest letters (about 5 mm) that print cleanly at your width, so the picture traces well. Copy it,
+make the picture in Gemini, drop it in and press Generate. In **Settings → Picture prompt for Gemini** you can add
+your own styles (a name and a few words describing the look), choose the default style, and edit the template:
+it fills in {subject} {style} {lettering} {colors} {line} {width}. The default width is 80 mm.
+
 ## Raised art: depth and face down
 - **Top → Key parts stand out** lifts the most line-like color (outlines, lettering) 1 mm and the subject's other
   colors 0.6 mm, and leaves the background level. Adjust then lists every color's height: raise one (+) or sink it

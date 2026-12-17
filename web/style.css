@@ -103,7 +103,7 @@ aside { background:var(--panel); overflow:auto; }
 .group { margin-top:2px; }
 .genBar { position:sticky; bottom:0; margin:auto -16px 0; padding:10px 16px 12px; background:linear-gradient(to bottom, transparent, var(--panel) 30%); }
 .genBar .wide { margin:0; padding:11px; font-size:15px; }
-.drop { display:flex; align-items:center; justify-content:center; gap:8px; margin:6px 0 0; padding:10px; border:1.5px dashed var(--line); border-radius:var(--r); background:var(--soft); color:var(--muted); cursor:pointer; font-weight:400; text-align:center; }
+.drop { display:flex; align-items:center; justify-content:center; gap:8px; margin:6px 0 0; padding:7px; border:1.5px dashed var(--line); border-radius:var(--r); background:var(--soft); color:var(--muted); cursor:pointer; font-weight:400; text-align:center; }
 .drop:hover, .drop.over, #chatInput.over { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
 .drop .i { font-size:22px; }
 #widthHint:not(:empty) { margin:8px 0 0; color:var(--warn); }
@@ -283,5 +283,12 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 #canvasBar { position:absolute; top:12px; right:12px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 #canvasBar button { background:var(--panel); box-shadow:0 2px 8px rgb(0 0 0 / .08); font-size:13px; padding:6px 10px; }
 #dragTip { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); background:var(--ink, #222); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; pointer-events:none; z-index:5; }
+.promptRow { display:grid; grid-template-columns:1.15fr 1fr auto; gap:8px; align-items:end; }
+.promptRow > button { height:36px; white-space:nowrap; }
+.promptRow label { margin-top:6px; }
+.cards .card.wide { grid-column:1 / -1; }
+.styleRow { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 2.2fr) auto; gap:8px; align-items:center; margin:6px 0 0; }
+.styleRow .grow { min-width:0; }
+#artTemplate { font-family:ui-monospace, Consolas, monospace; font-size:12.5px; line-height:1.45; }
 #thickNote:not(:empty) { margin:6px 0 0; }
 @media (max-width: 1000px) { #canvasBar { left:12px; top:auto; bottom:12px; justify-content:center; } #canvasBar button { flex:1; padding:6px; font-size:12px; } }

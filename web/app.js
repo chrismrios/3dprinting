@@ -1,4 +1,5 @@
 import { createViewer } from "./viewer.js";
+import { allStyles, picturePrompt, DEFAULT_TEMPLATE, PLACEHOLDERS } from "./picture.js";
 import { thumbImage } from "./thumbs.js";
 import { arrange, bindControls } from "./gallery.js";
 
@@ -81,7 +82,7 @@ addEventListener("drop", (e) => e.preventDefault());
 // picture prompts for raised art and figures from the same words.
 const BOX = {
   design: { hint: "A stand for my Switch controller, or a box with a lid for SD cards. Rough is fine: ✨ fills in the details.", ai: "Improve prompt" },
-  art: { hint: "What the picture shows and what it's for, e.g. our book club logo as a fridge magnet", ai: "Picture prompt for Gemini" },
+  art: { hint: "e.g. our corgi Neville in a Santa hat, holly around him", ai: "Picture prompt for Gemini" },
   sculpt: { hint: "e.g. a cartoon corgi sitting, orange and white", ai: "Picture prompts for Gemini" },
 };
 const boxText = {};
@@ -91,6 +92,7 @@ function setBuilder(kind, from) {
   $("#prompt").value = boxText[kind] || "";
   $("#prompt").placeholder = BOX[kind].hint;
   $("#bGoText").textContent = BOX[kind].ai;
+  $("#prompt").rows = kind === "art" ? 1 : 2;
   $("#bOut").replaceChildren();
   $("#bUndo").hidden = true; undoText = null;
 }
@@ -109,6 +111,7 @@ $("#name").oninput = () => delete $("#name").dataset.auto; // typed by the user:
 $("#bGo").onclick = guard(async () => {
   const kind = state.kind, btn = $("#bGo"), idea = $("#prompt").value.trim();
   if (!idea) throw new Error(kind === "design" ? "Type a few words about what you want first" : "Say what the picture should show first");
+
   btn.disabled = true; $("#bGoText").textContent = "Working…";
   try {
     const r = await api("assist", "POST", { kind, idea, ...builderSize(kind) });
@@ -142,6 +145,33 @@ $("#bGo").onclick = guard(async () => {
     btn.disabled = false; $("#bGoText").textContent = BOX[kind].ai;
   }
 });
+$("#artPrompt").onclick = guard(() => {
+  const subject = $("#prompt").value.trim();
+  if (!subject) throw new Error("Say what the picture should show first");
+  showPicturePrompt(subject);
+});
+/** Raised art: the user's template filled in from the form, ready to copy into Gemini. */
+function showPicturePrompt(subject) {
+  const styles = allStyles(state.settings?.artStyles), name = $("#artStyle").value, words = $("#artWords").value;
+  const prompt = picturePrompt({ template: state.settings?.artTemplate, subject, style: styles.find(([n]) => n === name)?.[1], words, widthMm: $("#widthMm").value, colors: $("#colors").value });
+  if (!$("#name").value || $("#name").dataset.auto) { $("#name").value = (words || subject).trim().slice(0, 60); $("#name").dataset.auto = "1"; }
+  const body = [
+    el("ol", {}, ...["Copy the prompt and paste it into Gemini. Change anything you like first.", "Save the picture it makes.", "Drop it in the Picture box and press Generate."].map((t) => H("li", t))),
+    copyBlock("Prompt for Gemini", prompt),
+    H("p", `Style: ${name || "none"} · ${$("#widthMm").value} mm wide · up to ${$("#colors").value} colors. Edit the template or add your own styles in Settings.`),
+  ];
+  showInfo("Picture prompt for Gemini", body);
+  $("#bOut").replaceChildren(el("button", { type: "button", className: "ghost", onclick: () => showInfo("Picture prompt for Gemini", body) }, icon("open_in_new"), " Show the prompt again"));
+}
+/** The style menus: the built-in looks and the user's own. */
+function fillStyleMenus() {
+  const styles = allStyles(state.settings?.artStyles);
+  for (const sel of [$("#artStyle"), $("#defArtStyle")]) {
+    const keep = sel.value;
+    sel.replaceChildren(...styles.map(([n, t]) => el("option", { value: n, textContent: n, title: t })), el("option", { value: "", textContent: "No style" }));
+    if (keep && styles.some(([n]) => n === keep)) sel.value = keep;
+  }
+}
 $("#bUndo").onclick = () => { if (undoText !== null) $("#prompt").value = undoText; undoText = null; $("#bUndo").hidden = true; $("#bOut").replaceChildren(); };
 /** Sets the form to the builder's suggestions and returns what changed, in words. */
 function applySuggested(kind, s) {
@@ -257,6 +287,7 @@ $("#magnetChoice").onchange = showMagnetChoice;
 async function loadSettings() {
   state.settings = await api("settings");
   showMagnetChoice();
+  fillStyleMenus();
   const s = state.settings, keep = $("#engine").value || "draft";
   $("#engine").replaceChildren(
     ...Object.entries(s.engines).map(([v, t]) => el("option", { value: v,
@@ -274,7 +305,7 @@ function applyDefaults() {
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
   set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
-  set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
+  fillStyleMenus(); set("#artStyle", d.artStyle ?? "Traditional tattoo"); $("#artWords").value = ""; set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
   showReviews(); widthHint(); updateEngine();
@@ -689,7 +720,7 @@ async function formJob(asNew) {
       if ($("#prompt").value.trim()) images = [await asImage(file, 800)];
     }
     Object.assign(job, {
-      mode: "relief", prompt: $("#prompt").value, model: $("#model").value, images, ...(!file && from && { from }),
+      mode: "relief", prompt: "", model: $("#model").value, images, ...(!file && from && { from }),
       relief: {
         ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
@@ -954,9 +985,28 @@ dropTarget($("#drop"), async (files) => {
 dropTarget($("#chatInput"), (files) => addPics(state.chatPics, files, 4, $("#chatPics")));
 
 // ---------- settings ----------
+let myStyles = [];
+function drawMyStyles() {
+  $("#myStyles").replaceChildren(...myStyles.map((st, i) => el("div", { className: "styleRow" },
+    el("input", { value: st.name, maxLength: 40, oninput: (e) => (myStyles[i].name = e.target.value) }),
+    el("input", { value: st.text, maxLength: 500, oninput: (e) => (myStyles[i].text = e.target.value) }),
+    el("button", { type: "button", className: "danger", title: "Remove this style", onclick: () => { myStyles.splice(i, 1); drawMyStyles(); } }, icon("delete")))));
+  if (!myStyles.length) $("#myStyles").append(el("p", { className: "muted", textContent: "None yet. Built in: " + allStyles([]).map(([n]) => n).join(", ") + "." }));
+}
+$("#addStyle").onclick = () => {
+  const name = $("#newStyleName").value.trim(), text = $("#newStyleText").value.trim();
+  if (!name || !text) return toast("Give the style a name and describe the look");
+  myStyles.push({ name, text }); $("#newStyleName").value = $("#newStyleText").value = ""; drawMyStyles();
+  toast("Added. Save settings to keep it");
+};
+$("#resetTemplate").onclick = () => { $("#artTemplate").value = DEFAULT_TEMPLATE; toast("The app's template is back. Save settings to keep it"); };
 function fillSettings() {
   const s = state.settings;
   if (!s) return;
+  myStyles = (s.artStyles || []).map((x) => ({ ...x })); drawMyStyles();
+  $("#artTemplate").value = s.artTemplate || DEFAULT_TEMPLATE;
+  $("#tplHelp").textContent = "(fills in " + Object.keys(PLACEHOLDERS).map((k) => `{${k}}`).join(" ") + ")";
+  $("#tplHelp").title = Object.entries(PLACEHOLDERS).map(([k, v]) => `{${k}}: ${v}`).join("\n");
   for (const e of document.querySelectorAll("[data-def]")) {
     const v = s.defaults[e.dataset.def];
     if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
@@ -986,7 +1036,8 @@ $("#settingsForm").onsubmit = guard(async (e) => {
   const defaults = {};
   for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "bool" in el.dataset ? el.value === "true" : "num" in el.dataset ? +el.value : el.value;
   const key = $("#falKey").value.trim();
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, ...(key && { falKey: key }) });
+  const tpl = $("#artTemplate").value.trim();
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, artStyles: myStyles, artTemplate: tpl === DEFAULT_TEMPLATE.trim() ? "" : tpl, ...(key && { falKey: key }) });
   await loadSettings();
   if (!state.project) applyDefaults(); // a form already in use keeps what's typed
   fillSettings();
@@ -994,7 +1045,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
 });
 $("#resetDefaults").onclick = guard(async () => {
   if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
-  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 50, artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 80, artStyle: "Traditional tattoo", artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
   await api("settings", "PUT", { defaults: app });
   await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
 });

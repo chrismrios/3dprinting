@@ -684,3 +684,23 @@ test("raised art: smoothed letter edges stay in the letter's colors, not a third
   const xs = leaf[0].positions.filter((_, i) => i % 3 === 0), cell = 60 / N, barRight = (80 + 8 + 2 - N / 2) * cell;
   assert.ok(Math.min(...xs) > barRight + 5, "no green along the bar's edges");
 });
+
+test("picture prompt: the template fills in from the form, sizes follow the width, and the user's styles come first by name", async () => {
+  const { picturePrompt, allStyles, DEFAULT_TEMPLATE } = await import("../web/picture.js");
+  const p = picturePrompt({ subject: "a corgi in a Santa hat", style: "stained glass", words: "Neville", widthMm: 80, colors: 3 });
+  assert.match(p, /a corgi in a Santa hat in this style: stained glass/);
+  assert.match(p, /80 mm wide/);
+  assert.match(p, /At most 3 colors in total, counting black/);
+  assert.match(p, /"Neville", spelled exactly/);
+  assert.match(p, /at least 1% of the image width/); // 0.8 mm of 80
+  assert.match(p, /at least 6\.3% of the image height/); // 5 mm of 80
+  assert.doesNotMatch(p, /\{\w+\}/, "every placeholder is filled");
+  assert.match(picturePrompt({ subject: "a star", widthMm: 40 }), /No text or lettering anywhere/);
+  assert.match(picturePrompt({ subject: "a star", widthMm: 40 }), /at least 2% of the image width/);
+  assert.equal(picturePrompt({ template: "Draw {subject} as {style} · {unknown}", subject: "a fox", style: "linocut" }), "Draw a fox as linocut · {unknown}");
+  assert.ok(DEFAULT_TEMPLATE.includes("{lettering}"));
+  const styles = allStyles([{ name: "Kawaii", text: "my kawaii" }, { name: "Neon", text: "neon sign" }]);
+  assert.equal(styles.find(([n]) => n === "Kawaii")[1], "my kawaii");
+  assert.equal(styles.at(-1)[0], "Neon");
+  assert.equal(styles[0][0], "Traditional tattoo");
+});
