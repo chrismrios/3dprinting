@@ -133,6 +133,40 @@ function removeThin(labels, w, h, r, colors) {
 }
 
 /** Anti-aliasing can create a color that exists only as hairlines; hand its cells to the neighbours. */
+/** Smoothed edges: a pixel between black and cream is a blend of the two, and may land on a third color that happens
+ *  to be near the blend (a dark green), outlining every letter in it. A pixel that two neighboring colors explain
+ *  better as a blend than its own color does goes to the nearer of those two. */
+function unblend(labels, w, h, colorAt, colors) {
+  const W = 2; // looks 2 cells each way, so a 2-cell soft edge still sees both sides
+  for (let pass = 0; pass < 2; pass++) {
+    const src = labels.slice();
+    let changed = 0;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const L = src[y * w + x];
+        if (L < 0) continue;
+        const near = new Set();
+        for (let dy = -W; dy <= W; dy++) for (let dx = -W; dx <= W; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < w && yy < h) { const n = src[yy * w + xx]; if (n >= 0 && n !== L) near.add(n); }
+        }
+        if (near.size < 2) continue;
+        const c = colorAt(x, y), own = distance(c, colors[L]);
+        let best = -1, bestD = own;
+        const list = [...near];
+        for (let i = 0; i < list.length; i++)
+          for (let j = i + 1; j < list.length; j++) {
+            const A = colors[list[i]], B = colors[list[j]], ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+            const t = Math.max(0, Math.min(1, ((c[0] - A[0]) * ab[0] + (c[1] - A[1]) * ab[1] + (c[2] - A[2]) * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1)));
+            const d = distance(c, [A[0] + t * ab[0], A[1] + t * ab[1], A[2] + t * ab[2]]);
+            if (d < bestD) { bestD = d; best = t < 0.5 ? list[i] : list[j]; }
+          }
+        if (best >= 0) { labels[y * w + x] = best; changed++; }
+      }
+    if (!changed) return;
+  }
+}
+
 function removeFringes(labels, w, h, colors) {
   const solid = (i) => i % w < w - 1 && i + w < w * h && labels[i + 1] === labels[i] && labels[i + w] === labels[i] && labels[i + w + 1] === labels[i];
   const total = new Array(colors).fill(0), blocks = new Array(colors).fill(0);
@@ -235,6 +269,7 @@ export function buildRelief(image, input) {
     }
   const colors = palette(pixels, opts.colors);
   pixels.forEach((p, i) => { art[at[i]] = nearest(p, colors); });
+  unblend(art, aw, ah, (x, y) => { const i = ((y + y0) * W0 + x + x0) * 4; return [rgba[i], rgba[i + 1], rgba[i + 2]]; }, colors);
   const outlineColor = mostCommon(edgeCells(art, aw, ah).map((i) => art[i]), colors.length);
 
   // Backing and hang hole are drawn into the same grid as the artwork, so one tracing pass handles everything.

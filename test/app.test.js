@@ -665,3 +665,22 @@ test("raised art: key parts stand out, colors at custom heights, face down, and 
   assert.ok(down.params.holeAt[0] < 0, "turned over, right of center is on the left");
   assert.ok(buildRelief(image, { widthMm: 60, faceDown: true, style: "auto" }).checks.some((c) => /Printed face up/.test(c.text)));
 });
+
+test("raised art: smoothed letter edges stay in the letter's colors, not a third color near the blend", () => {
+  const N = 240, rgba = Buffer.alloc(N * N * 4);
+  const ink = [10, 10, 10], paper = [248, 240, 222], green = [52, 86, 64];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      // A cream card with a black bar (a letter stroke) whose edges fade over 2 pixels, and a green leaf apart from it.
+      const d = Math.abs(x - 80) - 8; // distance outside the bar's edge
+      const t = Math.max(0, Math.min(1, (d + 1) / 3)); // 0 = ink, 1 = paper
+      let c = ink.map((v, k) => Math.round(v + t * (paper[k] - v)));
+      if (x > 170 && x < 220 && y > 20 && y < 220) c = green;
+      rgba.set([...c, 255], (y * N + x) * 4);
+    }
+  const r = buildRelief({ width: N, height: N, rgba: rgba.toString("base64") }, { widthMm: 60, colors: 3, removeBackground: false });
+  const leaf = r.parts.filter((p) => p.name !== "body" && parseInt(p.color.slice(3, 5), 16) > parseInt(p.color.slice(1, 3), 16) + 15);
+  assert.equal(leaf.length, 1, r.parts.map((p) => p.color).join(","));
+  const xs = leaf[0].positions.filter((_, i) => i % 3 === 0), cell = 60 / N, barRight = (80 + 8 + 2 - N / 2) * cell;
+  assert.ok(Math.min(...xs) > barRight + 5, "no green along the bar's edges");
+});
