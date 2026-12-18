@@ -89,7 +89,7 @@ export function publicSettings() {
   const key = s.falKey || process.env.FAL_KEY || "";
   // Never the key itself: only that one is saved and its last 4 characters, so the user can tell which one.
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
-    magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [], artTemplate: s.artTemplate || "" };
+    magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [], artRules: s.artRules || "" };
 }
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {
@@ -136,7 +136,8 @@ export function saveSettings(input = {}) {
   if (Array.isArray(input.artStyles)) {
     s.artStyles = input.artStyles.slice(0, 40).map((x) => ({ name: String(x?.name || "").trim().slice(0, 40), text: String(x?.text || "").trim().slice(0, 500) })).filter((x) => x.name && x.text);
   }
-  if (typeof input.artTemplate === "string") s.artTemplate = input.artTemplate.slice(0, 5000);
+  if (typeof input.artRules === "string") s.artRules = input.artRules.slice(0, 5000);
+  delete s.artTemplate; // replaced by the rules section of the JSON prompt
   // An empty field keeps the saved key; "-" clears it.
   for (const k of ["falKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
   writeJson(join(DATA, "settings.json"), s);

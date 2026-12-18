@@ -1,5 +1,5 @@
 import { createViewer } from "./viewer.js";
-import { allStyles, picturePrompt, DEFAULT_TEMPLATE, PLACEHOLDERS } from "./picture.js";
+import { allStyles, picturePrompt, pictureIdeas, fillRules, DEFAULT_RULES, PLACEHOLDERS } from "./picture.js";
 import { createSlicerView } from "./slicer.js";
 import { thumbImage } from "./thumbs.js";
 import { arrange, bindControls } from "./gallery.js";
@@ -151,23 +151,87 @@ $("#artPrompt").onclick = guard(() => {
   if (!subject) throw new Error("Say what the picture should show first");
   showPicturePrompt(subject);
 });
-/** Raised art: the user's template filled in from the form, ready to copy into Gemini. */
+/**
+ * Raised art: prompt ideas for Gemini, filled in from the description and words. Flip through them (arrows, swipe,
+ * ← →), edit any line; the JSON below follows, with the rules from Settings always included.
+ */
+let ideaState = null; // the open ideas, kept so "Show again" comes back to the same one
 function showPicturePrompt(subject) {
-  const styles = allStyles(state.settings?.artStyles), name = $("#artStyle").value, words = $("#artWords").value;
-  const prompt = picturePrompt({ template: state.settings?.artTemplate, subject, style: styles.find(([n]) => n === name)?.[1], words, widthMm: $("#widthMm").value, colors: $("#colors").value });
-  if (!$("#name").value || $("#name").dataset.auto) { $("#name").value = (words || subject).trim().slice(0, 60); $("#name").dataset.auto = "1"; }
+  const words = $("#artWords").value.trim(), width = $("#widthMm").value, colorCount = $("#colors").value;
+  const sig = `${subject}|${words}|${width}|${colorCount}`;
+  if (ideaState?.sig !== sig) {
+    const ideas = pictureIdeas({ subject, words, colors: colorCount, start: state.settings?.defaults?.artStyle, mine: state.settings?.artStyles });
+    ideaState = { sig, ideas, i: 0, subject, words, edits: {} };
+  }
+  if (!$("#name").value || $("#name").dataset.auto) { $("#name").value = (words || subject).slice(0, 60); $("#name").dataset.auto = "1"; }
+  const s = ideaState, rules = state.settings?.artRules;
+  const field = (key, rows) => { const x = rows ? el("textarea", { rows, spellcheck: false }) : el("input", { spellcheck: false }); x.dataset.key = key; return x; };
+  const f = { subject: field("subject"), words: field("words"), style: field("style", 2), layout: field("layout", 2), colors: field("colors") };
+  f.words.placeholder = "No lettering";
+  const out = el("textarea", { className: "bText", readOnly: true, rows: 9 });
+  const title = el("b"), sub = el("span");
+  const grid = el("div", { className: "ideaFields" },
+    ...[["Subject", "subject"], ["Words", "words"], ["Style", "style"], ["Layout", "layout"], ["Colors", "colors"]].flatMap(([l, k]) => [el("span", { textContent: l }), f[k]]));
+  const prompt = () => picturePrompt({ subject: f.subject.value, words: f.words.value, style: f.style.value, layout: f.layout.value, colors: f.colors.value, widthMm: width, colorCount, rules });
+  const render = (dir = 0) => {
+    const idea = s.ideas[s.i], e = s.edits[s.i] || {};
+    title.textContent = idea.title;
+    sub.textContent = `Idea ${s.i + 1} of ${s.ideas.length}${e.edited ? " · edited" : ""}`;
+    f.subject.value = s.subject; f.words.value = s.words;
+    for (const k of ["style", "layout", "colors"]) f[k].value = e[k] ?? idea[k];
+    out.value = prompt();
+    if (dir) { grid.classList.remove("flip"); void grid.offsetWidth; grid.style.setProperty("--from", `${dir * 14}px`); grid.classList.add("flip"); }
+  };
+  const go = (d) => { s.i = (s.i + d + s.ideas.length) % s.ideas.length; render(d); };
+  grid.addEventListener("input", (ev) => {
+    const k = ev.target.dataset.key;
+    if (k === "subject" || k === "words") { s[k] = ev.target.value; if (k === "subject") $("#prompt").value = s.subject; else $("#artWords").value = s.words; }
+    else (s.edits[s.i] ||= {})[k] = ev.target.value, (s.edits[s.i].edited = true);
+    out.value = prompt();
+    sub.textContent = `Idea ${s.i + 1} of ${s.ideas.length}${s.edits[s.i]?.edited ? " · edited" : ""}`;
+  });
+  // New words or subject: new ideas (lettered layouts, a theme's colors), keeping the place.
+  grid.addEventListener("change", (ev) => {
+    if (!["subject", "words"].includes(ev.target.dataset.key)) return;
+    const i = s.i;
+    s.ideas = pictureIdeas({ subject: s.subject, words: s.words, colors: colorCount, start: state.settings?.defaults?.artStyle, mine: state.settings?.artStyles });
+    s.edits = {}; s.i = Math.min(i, s.ideas.length - 1); s.sig = `${s.subject.trim()}|${s.words.trim()}|${width}|${colorCount}`;
+    render();
+  });
+  let touch = null; // swipe left or right on the fields
+  grid.addEventListener("touchstart", (ev) => { touch = [ev.touches[0].clientX, ev.touches[0].clientY]; }, { passive: true });
+  grid.addEventListener("touchend", (ev) => {
+    if (!touch) return;
+    const dx = ev.changedTouches[0].clientX - touch[0], dy = ev.changedTouches[0].clientY - touch[1];
+    touch = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
+  });
+  const nav = el("div", { className: "ideaNav" },
+    el("button", { type: "button", className: "icon", title: "Previous idea (←)", onclick: () => go(-1) }, el("span", { className: "i", textContent: "chevron_right", style: "transform:scaleX(-1)" })),
+    el("div", {}, title, sub),
+    el("button", { type: "button", className: "icon", title: "Next idea (→)", onclick: () => go(1) }, icon("chevron_right")));
+  const copy = el("button", { type: "button", className: "primary", onclick: guard(async () => { out.select(); await navigator.clipboard.writeText(out.value).catch(() => document.execCommand("copy")); toast("Copied: paste it into Gemini"); }) }, icon("content_copy"), " Copy prompt");
   const body = [
-    el("ol", {}, ...["Copy the prompt and paste it into Gemini. Change anything you like first.", "Save the picture it makes.", "Drop it in the Picture box and press Generate."].map((t) => H("li", t))),
-    copyBlock("Prompt for Gemini", prompt),
-    H("p", `Style: ${name || "none"} · ${$("#widthMm").value} mm wide · up to ${$("#colors").value} colors. Edit the template or add your own styles in Settings.`),
+    H("p", "Flip through ideas (arrows, swipe or ← →) and edit any line. Then copy, paste into Gemini, save the picture and drop it in the Picture box."),
+    nav, grid,
+    el("details", { className: "ideaRules" }, el("summary", { textContent: `Always included: ${width} mm print rules (edit them in Settings)` }),
+      el("ul", {}, ...fillRules(rules, width, colorCount).map((r) => H("li", r)))),
+    el("div", { className: "bBlock" }, el("b", { textContent: "Prompt for Gemini" }), out),
+    el("div", { className: "ideaCopy" }, copy),
   ];
-  showInfo("Picture prompt for Gemini", body);
-  $("#bOut").replaceChildren(el("button", { type: "button", className: "ghost", onclick: () => showInfo("Picture prompt for Gemini", body) }, icon("open_in_new"), " Show the prompt again"));
+  render();
+  showInfo("Picture prompt ideas", body);
+  $("#bOut").replaceChildren(el("button", { type: "button", className: "ghost", onclick: () => showPicturePrompt($("#prompt").value.trim()) }, icon("open_in_new"), " Show the prompt ideas again"));
 }
+// ← → flip ideas while the dialog shows them (not while typing in a field).
+document.addEventListener("keydown", (e) => {
+  if (!$("#info").open || !document.querySelector("#infoBody .ideaNav") || e.target.closest("input, textarea, select")) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); document.querySelectorAll("#infoBody .ideaNav button")[e.key === "ArrowLeft" ? 0 : 1].click(); }
+});
 /** The style menus: the built-in looks and the user's own. */
 function fillStyleMenus() {
   const styles = allStyles(state.settings?.artStyles);
-  for (const sel of [$("#artStyle"), $("#defArtStyle")]) {
+  for (const sel of [$("#defArtStyle")]) {
     const keep = sel.value;
     sel.replaceChildren(...styles.map(([n, t]) => el("option", { value: n, textContent: n, title: t })), el("option", { value: "", textContent: "No style" }));
     if (keep && styles.some(([n]) => n === keep)) sel.value = keep;
@@ -306,7 +370,7 @@ function applyDefaults() {
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
   set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
-  fillStyleMenus(); set("#artStyle", d.artStyle ?? "Traditional tattoo"); $("#artWords").value = ""; set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
+  fillStyleMenus(); $("#artWords").value = ""; ideaState = null; set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
   showReviews(); widthHint(); updateEngine();
@@ -1016,12 +1080,12 @@ $("#addStyle").onclick = () => {
   myStyles.push({ name, text }); $("#newStyleName").value = $("#newStyleText").value = ""; drawMyStyles();
   toast("Added. Save settings to keep it");
 };
-$("#resetTemplate").onclick = () => { $("#artTemplate").value = DEFAULT_TEMPLATE; toast("The app's template is back. Save settings to keep it"); };
+$("#resetTemplate").onclick = () => { $("#artRules").value = DEFAULT_RULES; toast("The app's rules are back. Save settings to keep them"); };
 function fillSettings() {
   const s = state.settings;
   if (!s) return;
   myStyles = (s.artStyles || []).map((x) => ({ ...x })); drawMyStyles();
-  $("#artTemplate").value = s.artTemplate || DEFAULT_TEMPLATE;
+  $("#artRules").value = s.artRules || DEFAULT_RULES;
   $("#tplHelp").textContent = "(fills in " + Object.keys(PLACEHOLDERS).map((k) => `{${k}}`).join(" ") + ")";
   $("#tplHelp").title = Object.entries(PLACEHOLDERS).map(([k, v]) => `{${k}}: ${v}`).join("\n");
   for (const e of document.querySelectorAll("[data-def]")) {
@@ -1053,8 +1117,8 @@ $("#settingsForm").onsubmit = guard(async (e) => {
   const defaults = {};
   for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "bool" in el.dataset ? el.value === "true" : "num" in el.dataset ? +el.value : el.value;
   const key = $("#falKey").value.trim();
-  const tpl = $("#artTemplate").value.trim();
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, artStyles: myStyles, artTemplate: tpl === DEFAULT_TEMPLATE.trim() ? "" : tpl, ...(key && { falKey: key }) });
+  const rules = $("#artRules").value.trim();
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, artStyles: myStyles, artRules: rules === DEFAULT_RULES.trim() ? "" : rules, ...(key && { falKey: key }) });
   await loadSettings();
   if (!state.project) applyDefaults(); // a form already in use keeps what's typed
   fillSettings();

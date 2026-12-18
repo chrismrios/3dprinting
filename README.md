@@ -59,12 +59,14 @@ right by dragging the green ring on the 3D view, or with **Position** in the for
 is in Settings.
 
 ## Raised art: making the picture
-Type what the picture shows, pick a **Style** (Traditional tattoo by default) and the **Words on it**, then press
-**✨ Prompt**. The app fills in a prompt for Gemini from a template: your colors, and the thinnest line (about
-0.8 mm) and smallest letters (about 5 mm) that print cleanly at your width, so the picture traces well. Copy it,
-make the picture in Gemini, drop it in and press Generate. In **Settings → Picture prompt for Gemini** you can add
-your own styles (a name and a few words describing the look), choose the default style, and edit the template:
-it fills in {subject} {style} {lettering} {colors} {line} {width}. The default width is 80 mm.
+Type what the picture shows and the **Words on it**, then press **✨ Prompt ideas**. You get prompts for Gemini
+filled in from your description, in a different style each (Traditional tattoo first, by default): flip through them
+with the arrows, a swipe or ← →. Each has a subject, words, style, layout and colors you can edit, and a theme in your
+description picks the colors (a Santa hat gives Christmas colors). The prompt is JSON: those fields, then the rules
+that are always included: flat fills, the color count, and the thinnest line (about 0.8 mm) and smallest letters
+(about 5 mm) that print at your width. Copy it, make the picture in Gemini, drop it in and press Generate. In
+**Settings → Picture prompt for Gemini** you can add your own styles (they become ideas too), pick the first idea's
+style, and rewrite the rules, one per line, with {colors} {line} {letters} {width}. The default width is 80 mm.
 
 ## Raised art: depth and face down
 - **Top → Key parts stand out** lifts the most line-like color (outlines, lettering) 1 mm and the subject's other

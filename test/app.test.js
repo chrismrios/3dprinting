@@ -685,24 +685,31 @@ test("raised art: smoothed letter edges stay in the letter's colors, not a third
   assert.ok(Math.min(...xs) > barRight + 5, "no green along the bar's edges");
 });
 
-test("picture prompt: the template fills in from the form, sizes follow the width, and the user's styles come first by name", async () => {
-  const { picturePrompt, allStyles, DEFAULT_TEMPLATE } = await import("../web/picture.js");
-  const p = picturePrompt({ subject: "a corgi in a Santa hat", style: "stained glass", words: "Neville", widthMm: 80, colors: 3 });
-  assert.match(p, /a corgi in a Santa hat in this style: stained glass/);
-  assert.match(p, /80 mm wide/);
-  assert.match(p, /At most 3 colors in total, counting black/);
-  assert.match(p, /"Neville", spelled exactly/);
-  assert.match(p, /at least 1% of the image width/); // 0.8 mm of 80
-  assert.match(p, /at least 6\.3% of the image height/); // 5 mm of 80
-  assert.doesNotMatch(p, /\{\w+\}/, "every placeholder is filled");
-  assert.match(picturePrompt({ subject: "a star", widthMm: 40 }), /No text or lettering anywhere/);
-  assert.match(picturePrompt({ subject: "a star", widthMm: 40 }), /at least 2% of the image width/);
-  assert.equal(picturePrompt({ template: "Draw {subject} as {style} · {unknown}", subject: "a fox", style: "linocut" }), "Draw a fox as linocut · {unknown}");
-  assert.ok(DEFAULT_TEMPLATE.includes("{lettering}"));
+test("picture prompt: JSON with the idea's fields and the rules, ideas follow the description, sizes follow the width", async () => {
+  const { picturePrompt, pictureIdeas, allStyles, fillRules, DEFAULT_RULES } = await import("../web/picture.js");
+  const ideas = pictureIdeas({ subject: "a corgi in a Santa hat", words: "Neville", colors: 3, start: "Stained glass" });
+  assert.equal(ideas[0].title, "Stained glass", "the chosen style comes first");
+  assert.ok(ideas.length >= 20 && new Set(ideas.map((i) => JSON.stringify(i))).size === ideas.length, "many different ideas");
+  assert.match(ideas[0].colors, /^Christmas: deep red, holly green, black$/, "a Santa hat gives Christmas colors, 3 of them");
+  assert.match(ideas[0].layout, /lettering/);
+  assert.doesNotMatch(pictureIdeas({ subject: "a fox" })[0].layout, /lettering/, "no words: no lettering in the layout");
+  assert.deepEqual(pictureIdeas({ subject: "a fox", words: "HI" }), pictureIdeas({ subject: "a fox", words: "HI" }), "the same description, the same ideas");
+  const p = JSON.parse(picturePrompt({ subject: "a corgi in a Santa hat", words: "Neville", ...ideas[0], widthMm: 80, colorCount: 3 }));
+  assert.equal(p.subject, "a corgi in a Santa hat");
+  assert.match(p.goal, /3-color badge 80 mm wide/);
+  assert.match(p.lettering, /"Neville", spelled exactly/);
+  assert.match(p.style, /stained glass/);
+  assert.ok(p.rules.some((r) => /At most 3 colors/.test(r)));
+  assert.ok(p.rules.some((r) => /at least 1% of the image width/.test(r)), "0.8 mm of 80");
+  assert.ok(p.rules.some((r) => /at least 6\.3% of the image height/.test(r)), "5 mm of 80");
+  assert.doesNotMatch(JSON.stringify(p), /\{\w+\}/, "every placeholder is filled");
+  assert.match(JSON.parse(picturePrompt({ subject: "a star", widthMm: 40 })).lettering, /^none/);
+  assert.deepEqual(fillRules("- Draw it {width} mm\n\n{unknown} stays", 50, 2), ["Draw it 50 mm", "{unknown} stays"], "the user's own rules");
+  assert.ok(DEFAULT_RULES.includes("{line}"));
   const styles = allStyles([{ name: "Kawaii", text: "my kawaii" }, { name: "Neon", text: "neon sign" }]);
   assert.equal(styles.find(([n]) => n === "Kawaii")[1], "my kawaii");
   assert.equal(styles.at(-1)[0], "Neon");
-  assert.equal(styles[0][0], "Traditional tattoo");
+  assert.ok(pictureIdeas({ mine: [{ name: "Neon", text: "neon sign" }] }).some((i) => i.title === "Neon"), "the user's styles become ideas");
 });
 
 test("slicer view: toolpaths are read from a sliced file by layer, with widths, tools and arcs, skipping the prime tower", async () => {
