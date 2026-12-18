@@ -280,6 +280,18 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 .editNote .i { color:var(--accent); font-size:18px; }
 .genBar .ghost.wide { margin-top:6px; color:var(--ink); border-color:var(--line); background:var(--panel); }
 /* buttons on the canvas for the open model */
+#slicer { position:absolute; inset:0; background:#e9e9ec; z-index:3; touch-action:none; }
+#slicer canvas { position:absolute; inset:0; width:100%; height:100%; cursor:grab; }
+#slicer .slMsg { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:12px 16px; max-width:80%; text-align:center; }
+#slicer .slMsg[hidden] { display:none; }
+#slicer .slBar { position:absolute; left:12px; right:12px; bottom:12px; display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:8px 12px; box-shadow:0 2px 8px rgb(0 0 0 / .08); }
+#slicer .slBar[hidden] { display:none; }
+#slicer .slBar input { flex:1; min-width:80px; }
+#slicer .slLabel { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#canvasBar { z-index:4; }
+#canvasBar #slicerBtn.on { background:var(--accent, #16a34a); color:#fff; }
+#slicer .slBar b { font-size:13px; white-space:nowrap; cursor:help; }
+@media (max-width: 1000px) { #slicer .slBar { top:12px; bottom:auto; flex-wrap:wrap; } #slicer .slLabel { font-size:12px; order:3; flex-basis:100%; } }
 #canvasBar { position:absolute; top:12px; right:12px; display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 #canvasBar button { background:var(--panel); box-shadow:0 2px 8px rgb(0 0 0 / .08); font-size:13px; padding:6px 10px; }
 #dragTip { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); background:var(--ink, #222); color:#fff; padding:6px 12px; border-radius:8px; font-size:13px; pointer-events:none; z-index:5; }

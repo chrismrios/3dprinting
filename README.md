@@ -74,6 +74,13 @@ it fills in {subject} {style} {lettering} {colors} {line} {width}. The default w
 - **Print face down** (More options, Adjust or Settings) turns a flat piece over so the picture prints against the
   plate: a smooth face, glossy on a smooth plate. It needs a flat top, so it is ignored with raised colors.
 
+## Slicer view: will it read?
+The 3D view shows the model's exact shapes. **Slicer view** (top of the 3D view) shows the lines Bambu Studio will
+actually print, at the nozzle's width, in each color: corners rounded, details thinner than the nozzle merged or
+dropped. It opens on the picture's face (the top layer, or the first when printed face down); the slider steps
+through layers, scroll or pinch zooms. It uses the background slice, so it opens at once, and stays open while you
+adjust and rebuild. If lettering breaks up here, make the piece wider or the lettering bigger.
+
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a
   single-color one. Print small, or several copies at once.

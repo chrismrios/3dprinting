@@ -282,7 +282,11 @@ export function duplicateProject(id, n, name) {
   for (const f of VERSION_FILES) if (existsSync(join(src, f))) cpSync(join(src, f), join(d, f));
   const meta = { ...readJson(join(src, "meta.json")), n: 1, parent: undefined, created: new Date().toISOString(), updated: undefined, undo: 0, rating: 0, printResult: "untested", notes: "", copiedFrom: { id, n: +n } };
   writeJson(join(d, "meta.json"), meta);
-  for (const f of ["slice.json"]) if (existsSync(join(src, f))) cpSync(join(src, f), join(d, f));
+  // The print estimate and the sliced file go together: one without the other would claim a slice that is not there.
+  if (existsSync(join(src, "slice.json")) && existsSync(join(src, "slice", "sliced.gcode.3mf"))) {
+    cpSync(join(src, "slice.json"), join(d, "slice.json"));
+    cpSync(join(src, "slice"), join(d, "slice"), { recursive: true });
+  }
   return { projectId: p.id, n: 1 };
 }
 export function deleteVersion(id, n) {

@@ -1,16 +1,17 @@
 // Local-only web server. It can start Claude and Bambu Studio, so it never listens beyond localhost.
 import { createServer } from "node:http";
 import { createReadStream, existsSync } from "node:fs";
-import { createGzip } from "node:zlib";
+import { createGzip, gzipSync } from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { extname, join, normalize, sep } from "node:path";
+import { extname, join, normalize, sep, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as store from "./store.js";
 import { generate } from "./generate.js";
 import { ENGINES, falBalance } from "./sculpt.js";
 import { spendEstimate } from "./generate.js";
 import { sliceVersion, sliceSummary, sendToBambuConnect, hasBambuConnect } from "./bambu.js";
+import { readToolpaths } from "./toolpaths.js";
 import { buildPrompt } from "./assist.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -29,6 +30,28 @@ function tailscaleName() {
 }
 const HOSTS = new Set(["localhost", "127.0.0.1", ...(process.env.PRINT_STUDIO_TAILSCALE === "0" ? [] : [tailscaleName()]).filter(Boolean)]);
 
+/** The sliced file's toolpaths: without a layer, the list of layers and which one is the picture's face; with one,
+ *  its paths (compressed: a detailed layer is a few hundred KB of numbers). */
+function toolpaths(req, res, id, n, layer) {
+  const model = store.versionFile(id, n, "model.3mf");
+  const tp = model && readToolpaths(join(dirname(model), "slice", "sliced.gcode.3mf"));
+  if (!tp || !tp.layers.length) return send(res, 404, { error: "not sliced yet" });
+  if (layer === undefined) {
+    const { meta } = store.versionData(id, n);
+    // Raised art printed face down shows its picture on the first layer; everything else on the top.
+    const face = meta.mode === "relief" && meta.params?.faceDown ? 0 : tp.layers.length - 1;
+    return send(res, 200, { colors: tp.colors, layers: tp.layers.map((l) => l.z), plates: tp.plates, face });
+  }
+  const l = tp.layers[+layer];
+  if (!l) return send(res, 404, { error: "no such layer" });
+  const json = JSON.stringify({ z: l.z, paths: l.paths });
+  if (/\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+    res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip", "Cache-Control": "no-store", Vary: "Accept-Encoding" });
+    return res.end(gzipSync(json, { level: 4 }));
+  }
+  res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(json);
+}
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
@@ -137,6 +160,7 @@ async function api(req, res, path) {
       if (c === "layout" && m === "PUT") return send(res, 200, store.setLayout(id, n, (await body(req)).layout));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
       if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});
+      if (c === "toolpaths" && m === "GET") return toolpaths(req, res, id, n, parts[5]);
       if (c === "send" && m === "POST") return await sendToBambuConnect(id, n), send(res, 200, {});
       if (c === "thumb.png" && m === "PUT") return store.saveThumb(id, n, Buffer.from(String((await body(req)).png || ""), "base64")), send(res, 200, {});
       if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {

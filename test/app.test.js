@@ -704,3 +704,27 @@ test("picture prompt: the template fills in from the form, sizes follow the widt
   assert.equal(styles.at(-1)[0], "Neon");
   assert.equal(styles[0][0], "Traditional tattoo");
 });
+
+test("slicer view: toolpaths are read from a sliced file by layer, with widths, tools and arcs, skipping the prime tower", async () => {
+  const { readToolpaths } = await import("../server/toolpaths.js");
+  const { zipSync, strToU8 } = await import("fflate");
+  const { writeFileSync } = await import("node:fs");
+  const gcode = [
+    "; filament_colour = #000000;#FFFFFF", "M83", "T0",
+    "; Z_HEIGHT: 0.2", "; FEATURE: Outer wall", "; LINE_WIDTH: 0.42",
+    "G1 X10 Y10", "G1 X20 Y10 E1", "G1 X20 Y20 E1", "G1 X30 Y30", // a travel ends the path
+    "; FEATURE: Prime tower", "G1 X200 Y200 E5",
+    "; Z_HEIGHT: 0.4", "; FEATURE: Top surface", "T1", "; LINE_WIDTH: 0.45",
+    "G1 X10 Y10", "G3 X20 Y10 I5 J0 E2",
+  ].join("\n");
+  const file = join(process.env.PRINT_STUDIO_DATA, "sliced.gcode.3mf");
+  writeFileSync(file, zipSync({ "Metadata/plate_1.gcode": strToU8(gcode) }));
+  const tp = readToolpaths(file);
+  assert.deepEqual(tp.colors, ["#000000", "#FFFFFF"]);
+  assert.deepEqual(tp.layers.map((l) => l.z), [0.2, 0.4]);
+  assert.deepEqual(tp.layers[0].paths, [[0, 0.42, 10, 10, 20, 10, 20, 20]], "the prime tower is left out");
+  const arc = tp.layers[1].paths[0];
+  assert.equal(arc[0], 1); assert.equal(arc[1], 0.45);
+  assert.ok(arc.length > 10, "an arc becomes short steps");
+  assert.deepEqual(arc.slice(-2), [20, 10]);
+});

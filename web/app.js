@@ -1,5 +1,6 @@
 import { createViewer } from "./viewer.js";
 import { allStyles, picturePrompt, DEFAULT_TEMPLATE, PLACEHOLDERS } from "./picture.js";
+import { createSlicerView } from "./slicer.js";
 import { thumbImage } from "./thumbs.js";
 import { arrange, bindControls } from "./gallery.js";
 
@@ -390,7 +391,7 @@ async function showVersion(v) {
   $("#canvasBar").hidden = !v;
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; showEditMode(); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
+  if (!v) { $("#dims").hidden = true; showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -421,6 +422,7 @@ async function showVersion(v) {
   const parts = await (await fetch(url("mesh.json"))).json();
   if (state.version !== v) return; // user moved on while loading
   const same = state.shown === `${state.project.id}/${v.n}`;
+  if (slicer.open) showSlicer(same || state.shown?.startsWith(state.project.id)); // same model rebuilt: show its new toolpaths
   state.shown = `${state.project.id}/${v.n}`;
   viewer.show(parts, { keepView: same });
   showHoleHandle(v);
@@ -829,6 +831,21 @@ $("#deleteVersionBtn").onclick = guard(async () => {
 });
 $("#cancelBtn").onclick = guard(() => state.job && api(`jobs/${state.job}`, "DELETE"));
 $("#closeBtn").onclick = () => $("#newBtn").click();
+// Slicer view: Bambu Studio's toolpaths over the 3D view. It stays open while the same model is rebuilt.
+const slicer = createSlicerView($("#slicer"));
+function showSlicer(on) {
+  $("#slicerBtn").classList.toggle("on", on);
+  $("#slicerText").textContent = on ? "3D view" : "Slicer view";
+  $("#slicerBtn").firstChild.textContent = on ? "view_in_ar" : "print";
+  if (!on) return slicer.close();
+  const v = state.version, id = state.project.id;
+  slicer.show(id, v.n, async (force) => {
+    if (!force && (await api(`projects/${id}/v/${v.n}/slice`))?.sliced) return; // already sliced: its toolpaths are there
+    const s = await api(`projects/${id}/v/${v.n}/slice`, "POST", {});
+    if (state.version === v) showPrint(s);
+  });
+}
+$("#slicerBtn").onclick = () => showSlicer(!slicer.open);
 $("#newBtn").onclick = guard(async () => {
   $("#createForm").reset();
   for (const list of Object.values(state.picsByKind)) list.length = 0;
