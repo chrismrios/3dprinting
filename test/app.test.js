@@ -735,3 +735,40 @@ test("slicer view: toolpaths are read from a sliced file by layer, with widths, 
   assert.ok(arc.length > 10, "an arc becomes short steps");
   assert.deepEqual(arc.slice(-2), [20, 10]);
 });
+
+test("plates: pieces that don't fit one plate are packed onto as few as it takes, on the bed, apart, clear of the purge tower", async () => {
+  const { pieces, platePlan } = await import("../server/threemf.js");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const frame = `frame = box(167.6, 218.6, 10, z0=0) | cut(box(127.6, 178.6, 12, z0=-1)) | color(0.1,0.1,0.1)
+back = box(131, 182, 2.4, z0=0) | move(160, 0, 0) | color(0.1,0.1,0.1)
+stand = box(40, 120, 4, z0=0) | move(270, 0, 0) | color(0.1,0.1,0.1)`;
+  for (const [script, colored] of [[frame, false], [frame.replace(/stand = (.*)color\(0.1,0.1,0.1\)/, "stand = $1color(0.8,0.1,0.1)"), true]]) {
+    const { parts, checks } = await runScript(script);
+    assert.match(checks[0].text, /3 pieces print on \d plates/);
+    assert.equal(checks[0].level, "ok");
+    const xml = unzipSync(write3MF(parts, "frame"));
+    const items = [...strFromU8(xml["3D/3dmodel.model"]).matchAll(/transform="([^"]+)"/g)].map((m) => m[1].split(" ").map(Number));
+    const plates = [...strFromU8(xml["Metadata/model_settings.config"]).matchAll(/<plate>([\s\S]*?)<\/plate>/g)].map((m) => [...m[1].matchAll(/object_id" value="(\d+)"/g)].map((x) => +x[1] - parts.length - 1));
+    assert.equal(plates.length, 2, "two plates, not three");
+    assert.equal(platePlan(parts).plates, 2);
+    const { box, groups } = pieces(parts);
+    const cols = Math.ceil(Math.sqrt(plates.length));
+    plates.forEach((ks, p) => {
+      const origin = [(p % cols) * 256 * 1.2, -Math.floor(p / cols) * 256 * 1.2];
+      const feet = ks.map((k) => {
+        const [a, b, , c, d] = items[k], [tx, ty] = items[k].slice(9, 11), bx = box[groups[k][0]];
+        const corners = [[bx.min[0], bx.min[1]], [bx.max[0], bx.max[1]]].map(([x, y]) => [x * a + y * c + tx - origin[0], x * b + y * d + ty - origin[1]]);
+        return [Math.min(corners[0][0], corners[1][0]), Math.min(corners[0][1], corners[1][1]), Math.max(corners[0][0], corners[1][0]), Math.max(corners[0][1], corners[1][1])];
+      });
+      for (const f of feet) assert.ok(f[0] >= 9.9 && f[1] >= 9.9 && f[2] <= 246.1 && f[3] <= 246.1, `on the bed: ${f.map(Math.round)}`);
+      for (let i = 0; i < feet.length; i++) for (let j = i + 1; j < feet.length; j++) {
+        const [r, o] = [feet[i], feet[j]];
+        assert.ok(r[2] + 7.9 <= o[0] || o[2] + 7.9 <= r[0] || r[3] + 7.9 <= o[1] || o[3] + 7.9 <= r[1], "8 mm apart");
+      }
+      if (colored) for (const f of feet) assert.ok(f[0] >= 60 || f[3] <= 135 || f[1] >= 215, `clear of the tower corner: ${f.map(Math.round)}`);
+    });
+  }
+  // A layout that fits one plate stays as designed, untouched.
+  const { parts } = await runScript(`a = box(50, 50, 5, z0=0) | color(1,0,0)\nb = box(50, 50, 5, z0=0) | move(70, 0, 0) | color(1,0,0)`);
+  assert.match(strFromU8(unzipSync(write3MF(parts, "x"))["3D/3dmodel.model"]), /transform="1 0 0 0 1 0 0 0 1 [\d.]+ 128 0"[\s\S]*transform="1 0 0 0 1 0 0 0 1 [\d.]+ 128 0"/);
+});

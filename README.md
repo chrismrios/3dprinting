@@ -41,7 +41,10 @@ figure tiers compare, where colors come from.
 - Ask for pieces ("a box with a lid") and Claude lays them out ready to print, with fit gaps built in.
 - Tick **Glue-together pieces** and each color becomes its own piece, with snug peg-and-socket or inlay
   joints (0.1 mm per side, room for glue). Print each in one color and glue them: no color changes at all.
-- In the model panel, choose **Together, one plate** or **One plate per color**. Per color, pieces of the same
+- Pieces that don't all fit one plate go on more plates automatically (a big photo frame on one, its back
+  and stand on another): biggest first, turned if that fits better, 8 mm apart, clear of the purge tower. Each
+  piece must fit the 256 mm bed on its own.
+- In the model panel, choose **Together** (fewest plates) or **One plate per color**. Per color, pieces of the same
   color share a plate, so nothing changes color mid-print (a box and lid: 1 h 50 m and 44 changes together,
   46 m and none per color).
 

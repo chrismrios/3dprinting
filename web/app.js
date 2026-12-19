@@ -523,7 +523,7 @@ function pieceCount(parts) {
 function showLayout(v, parts) {
   const n = v.pieces ?? pieceCount(parts), layout = v.layout || "together";
   $("#layoutBox").hidden = n < 2;
-  $("#layoutNote").textContent = `${n} separate pieces. With one plate per color, pieces of the same color print together and nothing changes color between them.`;
+  $("#layoutNote").textContent = `${n} separate pieces. Together uses as few plates as they fit on. With one plate per color, pieces of the same color print together and nothing changes color between them.`;
   for (const b of $("#layoutBox").querySelectorAll("[data-layout]")) b.classList.toggle("on", b.dataset.layout === layout);
 }
 for (const b of document.querySelectorAll("#layoutBox [data-layout]")) b.onclick = guard(async () => {
@@ -1012,7 +1012,7 @@ const INFO = {
     H("p", "Design only. Raised art and figures print as one piece."),
   ]],
   layout: ["Together or one plate per color", () => [
-    list("Together, one plate: all pieces print at once and the printer changes color as it goes. One print, but slower and more purge waste", "One plate per color: pieces of the same color print together on their own plate, with no color changes at all. Several short prints, usually less time and filament in total"),
+    list("Together: all pieces print at once and the printer changes color as it goes. One print, but slower and more purge waste. Pieces that don't all fit one plate (a big frame with its back and stand) are packed onto as few plates as it takes, turned if that fits better", "One plate per color: pieces of the same color print together on their own plate, with no color changes at all. Several short prints, usually less time and filament in total"),
     H("p", "Check print time shows Bambu Studio's own numbers for whichever you pick. The default is in Settings."),
   ]],
   magnet: ["Magnet pockets", () => {

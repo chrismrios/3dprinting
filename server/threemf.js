@@ -114,29 +114,104 @@ export function pieces(parts) {
 }
 
 /**
- * Where each piece goes. Together: as designed, on one plate. One plate per color: pieces of the same color(s)
- * share a plate, keeping their layout, so each plate prints without color changes between pieces. Plates follow
- * Bambu Studio's own layout: columns of plates one bed and a fifth apart.
+ * Where each piece goes. Together: as designed, on one plate, if that fits; otherwise packed onto as few plates as
+ * it takes (a photo frame on one, its back and stand on another). One plate per color: pieces of the same color(s)
+ * share plates the same way, so each plate prints without color changes between pieces. Plates follow Bambu
+ * Studio's own layout: columns of plates one bed and a fifth apart.
+ * Returns the plates (lists of piece numbers) and each piece's place: a quarter turn or not, and a shift.
  */
+const MARGIN = 10, GAP = 8;
 function placements(parts, groups, box, perColor) {
-  if (!perColor || groups.length < 2) return { plates: [groups.map((_, k) => k)], at: groups.map(() => [BED.x / 2, BED.y / 2]) };
   const extent = (ks) => {
     const ids = ks.flatMap((k) => groups[k]);
     return [[0, 1].map((a) => Math.min(...ids.map((i) => box[i].min[a]))), [0, 1].map((a) => Math.max(...ids.map((i) => box[i].max[a])))];
   };
-  const byColor = new Map();
-  groups.forEach((g, k) => { const key = [...new Set(g.flatMap((i) => slotsOf(parts[i])))].sort().join(); byColor.set(key, [...(byColor.get(key) || []), k]); });
-  const plates = [];
-  for (const ks of byColor.values()) {
-    const [lo, hi] = extent(ks);
-    if (hi[0] - lo[0] <= BED.x - 20 && hi[1] - lo[1] <= BED.y - 20) plates.push(ks); else plates.push(...ks.map((k) => [k]));
+  const fitsAsIs = (ks) => { const [lo, hi] = extent(ks); return hi[0] - lo[0] <= BED.x - 2 * MARGIN && hi[1] - lo[1] <= BED.y - 2 * MARGIN; };
+  const sets = [];
+  if (!perColor || groups.length < 2) sets.push(groups.map((_, k) => k));
+  else {
+    const byColor = new Map();
+    groups.forEach((g, k) => { const key = [...new Set(g.flatMap((i) => slotsOf(parts[i])))].sort().join(); byColor.set(key, [...(byColor.get(key) || []), k]); });
+    sets.push(...byColor.values());
   }
-  const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9), stride = [BED.x * 1.2, BED.y * 1.2], at = [];
-  plates.forEach((ks, p) => {
-    const [lo, hi] = extent(ks), origin = [(p % cols) * stride[0], -Math.floor(p / cols) * stride[1]];
-    for (const k of ks) at[k] = [0, 1].map((a) => origin[a] + [BED.x, BED.y][a] / 2 - (lo[a] + hi[a]) / 2);
+  const colored = new Set(parts.flatMap(slotsOf)).size > 1; // a purge tower needs its corner
+  const plates = []; // { ks, layout: "as is" | packed spots }
+  for (const ks of sets) {
+    if (fitsAsIs(ks) || ks.length === 1) plates.push({ ks, asIs: true });
+    else plates.push(...pack(ks, extent, colored));
+  }
+  const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9), place = [];
+  plates.forEach((pl, p) => {
+    const origin = [(p % cols) * BED.x * 1.2, -Math.floor(p / cols) * BED.y * 1.2];
+    if (pl.asIs) {
+      const [lo, hi] = extent(pl.ks);
+      for (const k of pl.ks) place[k] = { turn: false, at: [0, 1].map((a) => origin[a] + [BED.x, BED.y][a] / 2 - (lo[a] + hi[a]) / 2) };
+    } else for (const [k, { x, y, turn }] of pl.spots) {
+      const [lo, hi] = extent([k]);
+      // A quarter turn maps (x, y) to (-y, x): the footprint's low corner is then (-hi.y, lo.x).
+      place[k] = turn ? { turn, at: [origin[0] + x + hi[1], origin[1] + y - lo[0]] } : { turn, at: [origin[0] + x - lo[0], origin[1] + y - lo[1]] };
+    }
   });
-  return { plates, at };
+  return { plates: plates.map((pl) => pl.ks), place };
+}
+
+/**
+ * Packs pieces onto plates: biggest first, each at the lowest then leftmost free spot on the first plate it fits,
+ * turned a quarter if that sits lower, 8 mm apart, clear of the purge tower's corner. A piece too big for any plate
+ * gets one of its own (the size check reports it).
+ */
+function pack(ks, extent, colored) {
+  const size = (k) => { const [lo, hi] = extent([k]); return [hi[0] - lo[0], hi[1] - lo[1]]; };
+  const order = [...ks].sort((a, b) => size(b)[0] * size(b)[1] - size(a)[0] * size(a)[1]);
+  const tower = colored ? [TOWER_SPOTS[0][0] - 5, TOWER_SPOTS[0][1] - 5, TOWER_SPOTS[0][0] + TOWER.w, TOWER_SPOTS[0][1] + TOWER.d] : null;
+  const plates = [];
+  const spotOn = (pl, w, d) => {
+    const xs = [MARGIN, ...pl.rects.map((r) => r[2] + GAP), ...(tower ? [tower[2] + GAP] : [])];
+    const ys = [MARGIN, ...pl.rects.map((r) => r[3] + GAP), ...(tower ? [tower[3] + GAP] : [])];
+    let best = null;
+    for (const y of ys) for (const x of xs) {
+      const r = [x, y, x + w, y + d];
+      if (r[2] > BED.x - MARGIN || r[3] > BED.y - MARGIN) continue;
+      const hits = (o, gap) => r[0] < o[2] + gap && o[0] < r[2] + gap && r[1] < o[3] + gap && o[1] < r[3] + gap;
+      if (pl.rects.some((o) => hits(o, GAP - 0.01)) || (tower && hits(tower, 0))) continue;
+      if (!best || r[3] < best[3] || (r[3] === best[3] && x < best[0])) best = r;
+    }
+    return best;
+  };
+  for (const k of order) {
+    const [w, d] = size(k);
+    let done = false;
+    for (const pl of [...plates, null]) {
+      const target = pl || { rects: [], spots: [] };
+      const flat = spotOn(target, w, d), turned = w !== d ? spotOn(target, d, w) : null;
+      const pick = flat && (!turned || flat[3] <= turned[3]) ? [flat, false] : turned ? [turned, true] : null;
+      if (!pick && pl) continue;
+      if (!pick) { // too big even for an empty plate: alone, centered
+        target.rects.push([0, 0, BED.x, BED.y]);
+        target.spots.push([k, { x: (BED.x - w) / 2, y: (BED.y - d) / 2, turn: false }]);
+      } else {
+        target.rects.push(pick[0]);
+        target.spots.push([k, { x: pick[0][0], y: pick[0][1], turn: pick[1] }]);
+      }
+      if (!pl) plates.push(target);
+      done = true;
+      break;
+    }
+    if (!done) throw new Error("could not place a piece");
+  }
+  return plates.map((pl) => ({ ks: pl.spots.map(([k]) => k), spots: pl.spots }));
+}
+
+/** How many plates a model takes, and whether every piece fits the bed (for the size check). */
+export function platePlan(parts, platePerPiece = false) {
+  const { groups, box } = pieces(parts);
+  const { plates } = placements(parts, groups, box, platePerPiece);
+  const tooBig = groups.filter((g) => {
+    const lo = [0, 1, 2].map((a) => Math.min(...g.map((i) => box[i].min[a]))), hi = [0, 1, 2].map((a) => Math.max(...g.map((i) => box[i].max[a])));
+    const [w, d, h] = [0, 1, 2].map((a) => hi[a] - lo[a]);
+    return h > BED.z || !((w <= BED.x && d <= BED.y) || (d <= BED.x && w <= BED.y));
+  }).length;
+  return { plates: plates.length, pieces: groups.length, tooBig };
 }
 
 /**
@@ -152,13 +227,19 @@ function towerSpot(lo, hi) {
 
 export function write3MF(parts, name = "model", { platePerPiece = false } = {}) {
   const { groups, size, box } = pieces(parts);
-  const { plates, at } = placements(parts, groups, box, platePerPiece);
+  const { plates, place } = placements(parts, groups, box, platePerPiece);
+  // A part's footprint where it ends up: turned a quarter ((x, y) to (-y, x)) or not, then shifted.
+  const foot = (i, k) => {
+    const { turn, at } = place[k], b = box[i];
+    const lo = turn ? [-b.max[1], b.min[0]] : [b.min[0], b.min[1]], hi = turn ? [-b.min[1], b.max[0]] : [b.max[0], b.max[1]];
+    return [[lo[0] + at[0], lo[1] + at[1]], [hi[0] + at[0], hi[1] + at[1]]];
+  };
   const towers = plates.map((ks, p) => {
     // The plate's footprint, in its own bed coordinates.
     const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9), origin = [(p % cols) * BED.x * 1.2, -Math.floor(p / cols) * BED.y * 1.2];
-    const ids = ks.flatMap((k) => groups[k].map((i) => [i, k]));
-    const lo = [0, 1].map((a) => Math.min(...ids.map(([i, k]) => box[i].min[a] + at[k][a] - origin[a])));
-    const hi = [0, 1].map((a) => Math.max(...ids.map(([i, k]) => box[i].max[a] + at[k][a] - origin[a])));
+    const feet = ks.flatMap((k) => groups[k].map((i) => foot(i, k)));
+    const lo = [0, 1].map((a) => Math.min(...feet.map((f) => f[0][a] - origin[a])));
+    const hi = [0, 1].map((a) => Math.max(...feet.map((f) => f[1][a] - origin[a])));
     return towerSpot(lo, hi);
   });
   // A piece is named after its biggest part ("lid", not "lid + star").
@@ -175,7 +256,7 @@ export function write3MF(parts, name = "model", { platePerPiece = false } = {}) 
 <metadata name="Application">BambuStudio-02.06.00.51</metadata>
 <metadata name="BambuStudio:3mfVersion">1</metadata>
 <resources>${objects.join("")}${groups.map((g, k) => `<object id="${parts.length + 1 + k}" name="${esc(label(g))}" type="model"><components>${g.map((i) => `<component objectid="${i + 1}"/>`).join("")}</components></object>`).join("")}</resources>
-<build>${groups.map((_, k) => `<item objectid="${parts.length + 1 + k}" transform="1 0 0 0 1 0 0 0 1 ${at[k][0]} ${at[k][1]} 0"/>`).join("")}</build>
+<build>${groups.map((_, k) => `<item objectid="${parts.length + 1 + k}" transform="${place[k].turn ? "0 1 0 -1 0 0" : "1 0 0 0 1 0"} 0 0 1 ${place[k].at[0]} ${place[k].at[1]} 0"/>`).join("")}</build>
 </model>`;
   const settings = `<?xml version="1.0" encoding="UTF-8"?>
 <config>${groups.map((g, k) => `<object id="${parts.length + 1 + k}">

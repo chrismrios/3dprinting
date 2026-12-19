@@ -155,7 +155,7 @@
       <div class="cardHead"><span class="i">schedule</span> Print</div>
       <div id="layoutBox" hidden>
         <div class="muted" id="layoutNote"></div>
-        <div class="seg2"><button type="button" data-layout="together" title="All pieces on one plate; the printer changes color as it goes">Together, one plate</button><button type="button" data-layout="plates" title="Pieces grouped by color, one plate each: no color changes">One plate per color</button><button type="button" class="info" data-info="layout" title="Which layout to pick"><span class="i">info</span></button></div>
+        <div class="seg2"><button type="button" data-layout="together" title="All pieces on one plate, or as few plates as they fit on; the printer changes color as it goes">Together</button><button type="button" data-layout="plates" title="Pieces grouped by color, one plate each: no color changes">One plate per color</button><button type="button" class="info" data-info="layout" title="Which layout to pick"><span class="i">info</span></button></div>
       </div>
       <p id="printInfo" class="muted">Print time, color changes and filament come from Bambu Studio's own slicer.</p>
       <div class="grid2"><button id="sliceBtn" title="Slice in Bambu Studio on this PC for time and filament"><span class="i">timer</span> <span id="sliceText">Check print time</span></button><button id="sendBtn2" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there"><span class="i">send</span> Send to printer</button></div>
@@ -233,7 +233,7 @@
       <label>Claude model<select data-def="model"><option value="opus">Opus · best results</option><option value="sonnet">Sonnet · faster, uses less</option></select></label>
       <label>Render reviews<select data-def="reviews" data-num><option value="0">0 · off (fastest)</option><option value="1">1</option><option value="2">2 (recommended)</option><option value="3">3</option><option value="4">4 (slowest)</option></select></label>
       <label>Max colors<select data-def="maxColors" data-num><option value="0">Up to 4 (as needed)</option><option value="3">Up to 3</option><option value="2">Up to 2</option><option value="1">1 color</option></select></label>
-      <label>Pieces print<select data-def="layout"><option value="together">Together, one plate</option><option value="plates">One plate per color</option></select></label>
+      <label>Pieces print<select data-def="layout"><option value="together">Together (fewest plates)</option><option value="plates">One plate per color</option></select></label>
       <label>Glue-together pieces<select data-def="glue" data-bool><option value="false">Off</option><option value="true">On</option></select></label>
     </div>
     <div class="card">

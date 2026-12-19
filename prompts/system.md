@@ -47,7 +47,9 @@ When the object is made of pieces that print separately (a box and its lid, part
 together, a kit), design every piece and lay them out ready to print:
 - Each piece sits flat on z = 0 in its best print orientation, not in its assembled position. A lid prints
   top face down; a pin prints lying flat if that is stronger.
-- Put the pieces side by side with at least 8 mm between them, all within 240 × 240 mm.
+- Put the pieces side by side with at least 8 mm between them. Each piece must fit within 240 × 240 mm; the whole
+  layout may be bigger: the app packs pieces that do not fit one plate onto more plates (a big frame on one, its
+  back and stand on another). Never shrink or cramp a piece to fit everything on one plate.
 - Name each piece plainly (box, lid, pin). A piece may be several colored parts, as long as they touch.
 - Mating features use the fit clearance above. Snap hooks ≥ 1.5 mm thick; pins and holes ≥ 3 mm;
   threads coarse (pitch ≥ 2 mm) with 0.4 mm clearance.
