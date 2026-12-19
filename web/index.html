@@ -37,10 +37,10 @@
 
       <label>Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
-      <label class="promptLabel"><span data-for="design">Describe it</span><span data-for="art">What it shows <span class="muted">(for the picture prompt)</span></span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
+      <label class="promptLabel" data-for="design sculpt"><span data-for="design">Describe it</span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
         <textarea id="prompt" rows="2"></textarea></label>
-      <div class="promptRow" data-for="art"><label>Words on it<input id="artWords" maxlength="60" placeholder="e.g. THE RIOS FAMILY" title="Lettering, spelled exactly. Fewer words print bigger and clearer"></label>
-        <button type="button" id="artPrompt" class="ai" title="Prompts for Gemini from your description: flip through ideas in different styles, edit any line, copy. Instant, free"><span class="i">auto_awesome</span> Prompt ideas</button></div>
+      <div class="promptRow" data-for="art"><button type="button" id="artPrompt" class="ai" title="Your idea plus the rules that make a picture printable: a prompt to paste into Gemini. Instant, free"><span class="i">auto_awesome</span> Prompt builder</button>
+        <span class="muted">Make the picture in Gemini, or drop in one you have.</span></div>
       <div class="row aiRow" data-for="design sculpt">
         <button type="button" id="bGo" class="ai" title="Claude Haiku turns your words into a detailed prompt (free on your plan)"><span class="i">auto_awesome</span> <span id="bGoText">Improve prompt</span></button>
         <button type="button" id="bUndo" class="ghost" hidden title="Put your own words back"><span class="i">undo</span> Undo</button>
@@ -276,13 +276,13 @@
       <p class="muted">Keys stay on this PC (data/settings.json). The app never shows a saved key, only its last 4 characters, and sends it only to fal.ai.</p>
     </div>
     <div class="card wide">
-      <div class="cardHead"><span class="i">auto_awesome</span> Picture prompt for Gemini <span class="muted">(raised art)</span></div>
-      <div class="grid2"><label>First idea<select data-def="artStyle" id="defArtStyle" title="The style Prompt ideas starts with"></select></label><span></span></div>
-      <div class="fieldHead"><span>Your styles <span class="muted">(a name and a few words describing the look)</span></span></div>
+      <div class="cardHead"><span class="i">auto_awesome</span> Picture prompt rules <span class="muted">(raised art)</span></div>
+      <p class="muted">The Prompt builder fills these in with your idea and looks: what Gemini needs to make a picture that traces and prints cleanly. Improve them when pictures come out hard to print. <span id="rulesState"></span></p>
+      <textarea id="pictureRules" rows="18" spellcheck="false"></textarea>
+      <div class="row"><button type="button" id="resetTemplate" class="ghost"><span class="i">undo</span> Use the app's rules</button></div>
+      <div class="fieldHead"><span>Your looks <span class="muted">(a name and a few words describing the look; they show first in the builder)</span></span></div>
       <div id="myStyles"></div>
       <div class="styleRow"><input id="newStyleName" maxlength="40" placeholder="Name, e.g. Vintage Christmas card"><input id="newStyleText" maxlength="500" placeholder="The look, e.g. a 1950s Christmas card: soft retro colors, simple shapes, a bold border"><button type="button" id="addStyle"><span class="i">add</span> Add</button></div>
-      <label>Always included <span class="muted" id="tplHelp"></span><textarea id="artRules" rows="8" spellcheck="false" title="The rules section of every prompt, one per line: what traces and prints cleanly"></textarea></label>
-      <div class="row"><button type="button" id="resetTemplate" class="ghost"><span class="i">undo</span> Use the app's rules</button></div>
     </div>
     <div class="saveBar"><button type="button" id="resetDefaults" class="ghost" title="Put the form defaults back to the app's own">Reset defaults</button><button type="submit" class="primary"><span class="i">check</span> Save settings</button></div>
   </form>

@@ -9,6 +9,10 @@ import { write3MF, pieces } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
+// The picture prompt rules: the app's own (prompts/picture.md, improved over time) unless the user saved their own.
+const PICTURE_RULES = new URL("../prompts/picture.md", import.meta.url);
+const MY_PICTURE_RULES = join(DATA, "picture-prompt.md");
+const appPictureRules = () => readFileSync(PICTURE_RULES, "utf8").replace(/\r\n/g, "\n");
 const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", magnet: { dia: 6, thick: 2 } };
 const MAX_UNDO = 15;
 const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz"];
@@ -89,7 +93,9 @@ export function publicSettings() {
   const key = s.falKey || process.env.FAL_KEY || "";
   // Never the key itself: only that one is saved and its last 4 characters, so the user can tell which one.
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
-    magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [], artRules: s.artRules || "" };
+    magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [],
+    pictureRules: existsSync(MY_PICTURE_RULES) ? readFileSync(MY_PICTURE_RULES, "utf8").replace(/\r\n/g, "\n") : appPictureRules(),
+    pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES) };
 }
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {
@@ -132,12 +138,16 @@ export function saveSettings(input = {}) {
     }
     s.defaults = d;
   }
-  // The picture prompt: the user's own styles (name + description) and template ("" = the app's own).
+  // The picture prompt: the user's own looks (name + description), and rules (the app's own when unchanged).
   if (Array.isArray(input.artStyles)) {
     s.artStyles = input.artStyles.slice(0, 40).map((x) => ({ name: String(x?.name || "").trim().slice(0, 40), text: String(x?.text || "").trim().slice(0, 500) })).filter((x) => x.name && x.text);
   }
-  if (typeof input.artRules === "string") s.artRules = input.artRules.slice(0, 5000);
-  delete s.artTemplate; // replaced by the rules section of the JSON prompt
+  if (typeof input.pictureRules === "string") {
+    const text = input.pictureRules.replace(/\r\n/g, "\n").slice(0, 20000);
+    if (!text.trim() || text.trim() === appPictureRules().trim()) rmSync(MY_PICTURE_RULES, { force: true });
+    else { mkdirSync(DATA, { recursive: true }); writeFileSync(MY_PICTURE_RULES, text); }
+  }
+  delete s.artTemplate; delete s.artRules; // earlier prompt formats
   // An empty field keeps the saved key; "-" clears it.
   for (const k of ["falKey"]) if (typeof input[k] === "string" && input[k].trim()) s[k] = input[k].trim() === "-" ? "" : input[k].trim();
   writeJson(join(DATA, "settings.json"), s);

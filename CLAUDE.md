@@ -11,6 +11,8 @@ Local web app that turns text or images into printable models for a Bambu Lab P2
 - `templates/` — generated P2S project settings (`scripts/make-templates.mjs`); do not edit by hand
 - `web/` — plain HTML/JS with three.js, no build step
 - `prompts/system.md` — modelling rules Claude follows. Improve this when prints come out wrong.
+- `prompts/picture.md` — picture prompt rules for raised art (the Prompt builder fills them in for Gemini). Improve
+  this when pictures come out hard to trace or print; the user's own edit is data/picture-prompt.md.
 - `data/` — the user's models, chats, ratings and API keys (gitignored; do not delete)
 
 ## Modelling engine

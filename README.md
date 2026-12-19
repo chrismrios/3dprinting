@@ -62,14 +62,13 @@ right by dragging the green ring on the 3D view, or with **Position** in the for
 is in Settings.
 
 ## Raised art: making the picture
-Type what the picture shows and the **Words on it**, then press **✨ Prompt ideas**. You get prompts for Gemini
-filled in from your description, in a different style each (Traditional tattoo first, by default): flip through them
-with the arrows, a swipe or ← →. Each has a subject, words, style, layout and colors you can edit, and a theme in your
-description picks the colors (a Santa hat gives Christmas colors). The prompt is JSON: those fields, then the rules
-that are always included: flat fills, the color count, and the thinnest line (about 0.8 mm) and smallest letters
-(about 5 mm) that print at your width. Copy it, make the picture in Gemini, drop it in and press Generate. In
-**Settings → Picture prompt for Gemini** you can add your own styles (they become ideas too), pick the first idea's
-style, and rewrite the rules, one per line, with {colors} {line} {letters} {width}. The default width is 80 mm.
+Press **✨ Prompt builder** (or just drop in a picture you have). Type your idea in your own words: what it
+shows, any words in quotes, colors only if you want to choose them. Pick any looks (Traditional tattoo, Stained
+glass, your own...) or leave it to Gemini, then **Create prompt** and **Copy prompt**. The prompt is your idea plus
+the picture rules: up to your color count with Gemini choosing the palette, flat fills, outlines and letters thick
+enough to print at your width, a plain background. The rules live in `prompts/picture.md`; edit them in
+**Settings → Picture prompt rules** (your version is kept in data/picture-prompt.md, and "Use the app's rules"
+goes back), and add your own looks there. The default width is 80 mm.
 
 ## Raised art: depth and face down
 - **Top → Key parts stand out** lifts the most line-like color (outlines, lettering) 1 mm and the subject's other

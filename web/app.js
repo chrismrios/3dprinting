@@ -1,5 +1,5 @@
 import { createViewer } from "./viewer.js";
-import { allStyles, picturePrompt, pictureIdeas, fillRules, DEFAULT_RULES, PLACEHOLDERS } from "./picture.js";
+import { allStyles, picturePrompt, ideaName } from "./picture.js";
 import { createSlicerView } from "./slicer.js";
 import { thumbImage } from "./thumbs.js";
 import { arrange, bindControls } from "./gallery.js";
@@ -146,96 +146,43 @@ $("#bGo").onclick = guard(async () => {
     btn.disabled = false; $("#bGoText").textContent = BOX[kind].ai;
   }
 });
-$("#artPrompt").onclick = guard(() => {
-  const subject = $("#prompt").value.trim();
-  if (!subject) throw new Error("Say what the picture should show first");
-  showPicturePrompt(subject);
-});
 /**
- * Raised art: prompt ideas for Gemini, filled in from the description and words. Flip through them (arrows, swipe,
- * ← →), edit any line; the JSON below follows, with the rules from Settings always included.
+ * Raised art: the Prompt builder. Your idea first, in your own words; then any looks (or none: Gemini leads).
+ * Create prompt fills the picture rules (Settings) with them and the form's width and colors.
  */
-let ideaState = null; // the open ideas, kept so "Show again" comes back to the same one
-function showPicturePrompt(subject) {
-  const words = $("#artWords").value.trim(), width = $("#widthMm").value, colorCount = $("#colors").value;
-  const sig = `${subject}|${words}|${width}|${colorCount}`;
-  if (ideaState?.sig !== sig) {
-    const ideas = pictureIdeas({ subject, words, colors: colorCount, start: state.settings?.defaults?.artStyle, mine: state.settings?.artStyles });
-    ideaState = { sig, ideas, i: 0, subject, words, edits: {} };
-  }
-  if (!$("#name").value || $("#name").dataset.auto) { $("#name").value = (words || subject).slice(0, 60); $("#name").dataset.auto = "1"; }
-  const s = ideaState, rules = state.settings?.artRules;
-  const field = (key, rows) => { const x = rows ? el("textarea", { rows, spellcheck: false }) : el("input", { spellcheck: false }); x.dataset.key = key; return x; };
-  const f = { subject: field("subject"), words: field("words"), style: field("style", 2), layout: field("layout", 2), colors: field("colors") };
-  f.words.placeholder = "No lettering";
-  const out = el("textarea", { className: "bText", readOnly: true, rows: 9 });
-  const title = el("b"), sub = el("span");
-  const grid = el("div", { className: "ideaFields" },
-    ...[["Subject", "subject"], ["Words", "words"], ["Style", "style"], ["Layout", "layout"], ["Colors", "colors"]].flatMap(([l, k]) => [el("span", { textContent: l }), f[k]]));
-  const prompt = () => picturePrompt({ subject: f.subject.value, words: f.words.value, style: f.style.value, layout: f.layout.value, colors: f.colors.value, widthMm: width, colorCount, rules });
-  const render = (dir = 0) => {
-    const idea = s.ideas[s.i], e = s.edits[s.i] || {};
-    title.textContent = idea.title;
-    sub.textContent = `Idea ${s.i + 1} of ${s.ideas.length}${e.edited ? " · edited" : ""}`;
-    f.subject.value = s.subject; f.words.value = s.words;
-    for (const k of ["style", "layout", "colors"]) f[k].value = e[k] ?? idea[k];
-    out.value = prompt();
-    if (dir) { grid.classList.remove("flip"); void grid.offsetWidth; grid.style.setProperty("--from", `${dir * 14}px`); grid.classList.add("flip"); }
-  };
-  const go = (d) => { s.i = (s.i + d + s.ideas.length) % s.ideas.length; render(d); };
-  grid.addEventListener("input", (ev) => {
-    const k = ev.target.dataset.key;
-    if (k === "subject" || k === "words") { s[k] = ev.target.value; if (k === "subject") $("#prompt").value = s.subject; else $("#artWords").value = s.words; }
-    else (s.edits[s.i] ||= {})[k] = ev.target.value, (s.edits[s.i].edited = true);
-    out.value = prompt();
-    sub.textContent = `Idea ${s.i + 1} of ${s.ideas.length}${s.edits[s.i]?.edited ? " · edited" : ""}`;
-  });
-  // New words or subject: new ideas (lettered layouts, a theme's colors), keeping the place.
-  grid.addEventListener("change", (ev) => {
-    if (!["subject", "words"].includes(ev.target.dataset.key)) return;
-    const i = s.i;
-    s.ideas = pictureIdeas({ subject: s.subject, words: s.words, colors: colorCount, start: state.settings?.defaults?.artStyle, mine: state.settings?.artStyles });
-    s.edits = {}; s.i = Math.min(i, s.ideas.length - 1); s.sig = `${s.subject.trim()}|${s.words.trim()}|${width}|${colorCount}`;
-    render();
-  });
-  let touch = null; // swipe left or right on the fields
-  grid.addEventListener("touchstart", (ev) => { touch = [ev.touches[0].clientX, ev.touches[0].clientY]; }, { passive: true });
-  grid.addEventListener("touchend", (ev) => {
-    if (!touch) return;
-    const dx = ev.changedTouches[0].clientX - touch[0], dy = ev.changedTouches[0].clientY - touch[1];
-    touch = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy)) go(dx < 0 ? 1 : -1);
-  });
-  const nav = el("div", { className: "ideaNav" },
-    el("button", { type: "button", className: "icon", title: "Previous idea (←)", onclick: () => go(-1) }, el("span", { className: "i", textContent: "chevron_right", style: "transform:scaleX(-1)" })),
-    el("div", {}, title, sub),
-    el("button", { type: "button", className: "icon", title: "Next idea (→)", onclick: () => go(1) }, icon("chevron_right")));
-  const copy = el("button", { type: "button", className: "primary", onclick: guard(async () => { out.select(); await navigator.clipboard.writeText(out.value).catch(() => document.execCommand("copy")); toast("Copied: paste it into Gemini"); }) }, icon("content_copy"), " Copy prompt");
-  const body = [
-    H("p", "Flip through ideas (arrows, swipe or ← →) and edit any line. Then copy, paste into Gemini, save the picture and drop it in the Picture box."),
-    nav, grid,
-    el("details", { className: "ideaRules" }, el("summary", { textContent: `Always included: ${width} mm print rules (edit them in Settings)` }),
-      el("ul", {}, ...fillRules(rules, width, colorCount).map((r) => H("li", r)))),
-    el("div", { className: "bBlock" }, el("b", { textContent: "Prompt for Gemini" }), out),
+const builder = { idea: localStorage.getItem("artIdea") || "", looks: new Set() };
+$("#artPrompt").onclick = () => showPromptBuilder();
+function showPromptBuilder() {
+  const width = $("#widthMm").value, colors = $("#colors").value, looks = allStyles(state.settings?.artStyles);
+  for (const n of builder.looks) if (!looks.some(([m]) => m === n)) builder.looks.delete(n);
+  const idea = el("textarea", { rows: 3, value: builder.idea, placeholder: 'e.g. our corgi Neville in a Santa hat with holly around him, and the words "THE RIOS FAMILY 2026"' });
+  const out = el("textarea", { className: "bText", rows: 12, spellcheck: false });
+  const result = el("div", { className: "bBlock" }, el("b", { textContent: "Prompt for Gemini" }), H("p", "Edit it here if you like, then copy it into Gemini."), out);
+  result.hidden = true;
+  const make = () => picturePrompt({ rules: state.settings?.pictureRules, idea: idea.value, looks: looks.filter(([n]) => builder.looks.has(n)), widthMm: width, colors });
+  const refresh = () => { if (!result.hidden) out.value = make(); };
+  const auto = el("button", { type: "button", className: "look auto", title: "No look picked: Gemini chooses the style" }, el("b", { textContent: "✨ Let Gemini decide" }), el("span", { textContent: "It picks the style and colors that suit your idea" }));
+  const chips = looks.map(([n, t]) => el("button", { type: "button", className: "look", title: t }, el("b", { textContent: n }), el("span", { textContent: t })));
+  const mark = () => { auto.classList.toggle("on", !builder.looks.size); chips.forEach((c, i) => c.classList.toggle("on", builder.looks.has(looks[i][0]))); };
+  auto.onclick = () => { builder.looks.clear(); mark(); refresh(); };
+  chips.forEach((c, i) => (c.onclick = () => { const n = looks[i][0]; builder.looks.has(n) ? builder.looks.delete(n) : builder.looks.add(n); mark(); refresh(); }));
+  idea.oninput = () => { builder.idea = idea.value; localStorage.setItem("artIdea", idea.value); refresh(); };
+  const copy = el("button", { type: "button", className: "primary", onclick: guard(async () => {
+    if (!idea.value.trim()) { idea.focus(); throw new Error("Type your idea first"); }
+    if (result.hidden) { out.value = make(); result.hidden = false; copy.lastChild.textContent = " Copy prompt"; result.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    else { out.select(); await navigator.clipboard.writeText(out.value).catch(() => document.execCommand("copy")); toast("Copied: paste it into Gemini, then drop the picture in"); }
+    if (!$("#name").value || $("#name").dataset.auto) { $("#name").value = ideaName(idea.value); $("#name").dataset.auto = "1"; }
+  }) }, icon("auto_awesome"), " Create prompt");
+  mark();
+  showInfo("Prompt builder", [
+    el("label", { className: "ideaLabel" }, el("b", { textContent: "Your idea" }), el("span", { className: "muted", textContent: " what it shows, any words in quotes, colors if you want to choose them" }), idea),
+    el("div", { className: "fieldHead" }, el("span", {}, "Looks ", el("span", { className: "muted", textContent: "(optional: pick any, or let Gemini decide)" }))),
+    el("div", { className: "looks" }, auto, ...chips),
+    H("p", `${width} mm wide, up to ${colors} colors (from the form). The rules that make it printable are in Settings → Picture prompt rules.`),
+    result,
     el("div", { className: "ideaCopy" }, copy),
-  ];
-  render();
-  showInfo("Picture prompt ideas", body);
-  $("#bOut").replaceChildren(el("button", { type: "button", className: "ghost", onclick: () => showPicturePrompt($("#prompt").value.trim()) }, icon("open_in_new"), " Show the prompt ideas again"));
-}
-// ← → flip ideas while the dialog shows them (not while typing in a field).
-document.addEventListener("keydown", (e) => {
-  if (!$("#info").open || !document.querySelector("#infoBody .ideaNav") || e.target.closest("input, textarea, select")) return;
-  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); document.querySelectorAll("#infoBody .ideaNav button")[e.key === "ArrowLeft" ? 0 : 1].click(); }
-});
-/** The style menus: the built-in looks and the user's own. */
-function fillStyleMenus() {
-  const styles = allStyles(state.settings?.artStyles);
-  for (const sel of [$("#defArtStyle")]) {
-    const keep = sel.value;
-    sel.replaceChildren(...styles.map(([n, t]) => el("option", { value: n, textContent: n, title: t })), el("option", { value: "", textContent: "No style" }));
-    if (keep && styles.some(([n]) => n === keep)) sel.value = keep;
-  }
+  ]);
+  if (!builder.idea) idea.focus();
 }
 $("#bUndo").onclick = () => { if (undoText !== null) $("#prompt").value = undoText; undoText = null; $("#bUndo").hidden = true; $("#bOut").replaceChildren(); };
 /** Sets the form to the builder's suggestions and returns what changed, in words. */
@@ -352,7 +299,6 @@ $("#magnetChoice").onchange = showMagnetChoice;
 async function loadSettings() {
   state.settings = await api("settings");
   showMagnetChoice();
-  fillStyleMenus();
   const s = state.settings, keep = $("#engine").value || "draft";
   $("#engine").replaceChildren(
     ...Object.entries(s.engines).map(([v, t]) => el("option", { value: v,
@@ -370,7 +316,7 @@ function applyDefaults() {
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
   set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
-  fillStyleMenus(); $("#artWords").value = ""; ideaState = null; set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
+  set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
   set("#heightMm", d.figHeight); set("#color", d.figColor); set("#figColors", String(d.figColors));
   showReviews(); widthHint(); updateEngine();
@@ -1080,14 +1026,13 @@ $("#addStyle").onclick = () => {
   myStyles.push({ name, text }); $("#newStyleName").value = $("#newStyleText").value = ""; drawMyStyles();
   toast("Added. Save settings to keep it");
 };
-$("#resetTemplate").onclick = () => { $("#artRules").value = DEFAULT_RULES; toast("The app's rules are back. Save settings to keep them"); };
+$("#resetTemplate").onclick = () => { $("#pictureRules").value = state.settings.pictureRulesDefault; toast("The app's rules are back. Save settings to keep them"); };
 function fillSettings() {
   const s = state.settings;
   if (!s) return;
   myStyles = (s.artStyles || []).map((x) => ({ ...x })); drawMyStyles();
-  $("#artRules").value = s.artRules || DEFAULT_RULES;
-  $("#tplHelp").textContent = "(fills in " + Object.keys(PLACEHOLDERS).map((k) => `{${k}}`).join(" ") + ")";
-  $("#tplHelp").title = Object.entries(PLACEHOLDERS).map(([k, v]) => `{${k}}: ${v}`).join("\n");
+  $("#pictureRules").value = s.pictureRules;
+  $("#rulesState").textContent = s.pictureRulesMine ? "Your own version (data/picture-prompt.md)." : "The app's rules (prompts/picture.md).";
   for (const e of document.querySelectorAll("[data-def]")) {
     const v = s.defaults[e.dataset.def];
     if (e.type === "checkbox") e.checked = !!v; else e.value = String(v);
@@ -1117,8 +1062,8 @@ $("#settingsForm").onsubmit = guard(async (e) => {
   const defaults = {};
   for (const el of document.querySelectorAll("[data-def]")) defaults[el.dataset.def] = el.type === "checkbox" ? el.checked : "bool" in el.dataset ? el.value === "true" : "num" in el.dataset ? +el.value : el.value;
   const key = $("#falKey").value.trim();
-  const rules = $("#artRules").value.trim();
-  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, artStyles: myStyles, artRules: rules === DEFAULT_RULES.trim() ? "" : rules, ...(key && { falKey: key }) });
+
+  await api("settings", "PUT", { bambuPath: $("#bambuPath").value, magnet: { dia: +$("#magDia").value, thick: +$("#magThick").value }, defaults, artStyles: myStyles, pictureRules: $("#pictureRules").value, ...(key && { falKey: key }) });
   await loadSettings();
   if (!state.project) applyDefaults(); // a form already in use keeps what's typed
   fillSettings();
