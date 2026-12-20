@@ -235,6 +235,15 @@ export function addVersion(id, meta, data) {
   return full;
 }
 
+/**
+ * Drops a version's print estimate and sliced file. The estimate goes first: without it the old sliced file is
+ * never shown or sent. Bambu Studio may still be slicing the old shape in the folder (Windows then refuses the
+ * delete), so the folder gets a few tries and is otherwise left for the next slice to replace.
+ */
+function clearSlice(d) {
+  rmSync(join(d, "slice.json"), { force: true });
+  try { rmSync(join(d, "slice"), { recursive: true, force: true, maxRetries: 4, retryDelay: 250 }); } catch {}
+}
 /** Refines a version in place; the previous state can be restored with undoVersion. */
 export function replaceVersion(id, n, change, data) {
   const d = dir(id, n), meta = readJson(join(d, "meta.json"));
@@ -243,8 +252,7 @@ export function replaceVersion(id, n, change, data) {
   for (const f of VERSION_FILES) if (existsSync(join(d, f))) cpSync(join(d, f), join(keep, f));
   for (const f of ["preview.png", "script.sculta"]) if (existsSync(join(d, f)) && !data[f === "preview.png" ? "png" : "script"]) rmSync(join(d, f));
   rmSync(join(d, "thumb.png"), { force: true }); // the model changed: its list thumbnail is drawn again
-  rmSync(join(d, "slice.json"), { force: true }); // and its print estimate is out of date
-  rmSync(join(d, "slice"), { recursive: true, force: true });
+  clearSlice(d); // and its print estimate is out of date
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
   writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) }, meta.layout);
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
@@ -257,8 +265,7 @@ export function setLayout(id, n, layout) {
   const d = dir(id, n), meta = readJson(join(d, "meta.json"));
   const parts = JSON.parse(readFileSync(join(d, "mesh.json"), "utf8"));
   writeFileSync(join(d, "model.3mf"), write3MF(parts, getProject(id).name, { platePerPiece: layout === "plates" }));
-  rmSync(join(d, "slice.json"), { force: true }); // the print estimate changes with the plates
-  rmSync(join(d, "slice"), { recursive: true, force: true });
+  clearSlice(d); // the print estimate changes with the plates
   const full = { ...meta, layout, pieces: pieces(parts).groups.length };
   writeJson(join(d, "meta.json"), full);
   return full;

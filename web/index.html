@@ -25,7 +25,7 @@
 <section id="tab-create" class="tab on">
   <aside id="left">
     <form id="createForm">
-      <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
+      <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="redoCancel" class="ghost" hidden title="Back to editing, nothing changed"><span class="i">close</span> Cancel</button><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
       <div id="editNote" class="editNote" hidden><span class="i">edit</span><span>Editing <b id="editName"></b> <span class="muted">· Undo goes back</span></span></div>
 
       <div id="kinds" class="seg3">
@@ -81,7 +81,7 @@
           <label class="hangOpt">Position (mm)<input id="holeX" type="number" value="0" step="1" title="0 = centered. Negative moves it left, positive right"></label></div>
         <p class="muted" id="widthHint"></p>
         <details><summary>More options</summary>
-          <div class="grid2"><label>Top<select id="style" title="Flat: colors level. Key parts stand out: lines and lettering 1 mm up, the subject 0.6 mm, the background level (change each in Adjust). Raised: everything but the background stands up"><option value="flat">Flat (colors level)</option><option value="auto">Key parts stand out</option><option value="raised">Raised design</option><option value="custom" hidden>Custom heights</option></select></label>
+          <div class="grid2"><label>Top<select id="style" title="Flat: colors level. Key parts stand out: lines and lettering 1 mm up, the subject 0.6 mm, the background level (change each in Edit → Settings). Raised: everything but the background stands up"><option value="flat">Flat (colors level)</option><option value="auto">Key parts stand out</option><option value="raised">Raised design</option><option value="custom" hidden>Custom heights</option></select></label>
             <label>Border (mm)<input id="marginMm" type="number" value="3" step="0.5" min="0" title="Plain rim around the art"></label></div>
           <div class="grid2"><label>Base thickness (mm)<input id="baseMm" type="number" value="3" step="0.2" min="0.6" title="The solid base under the colors"></label>
             <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2" title="The colored layer on top of the base"></label></div>
@@ -122,7 +122,6 @@
       <button id="slicerBtn" title="See the lines Bambu Studio will actually print, layer by layer: check that lettering reads before you print"><span class="i">print</span> <span id="slicerText">Slicer view</span></button>
       <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
       <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>
-      <button id="dupBtn" title="Duplicate: a separate new model from this version"><span class="i">content_copy</span> Duplicate</button>
       <button id="closeBtn" title="Close this model and start a new one"><span class="i">add</span> New</button>
     </div>
     <div id="progress" hidden>
@@ -135,23 +134,29 @@
 
   <aside id="right" hidden>
     <div class="panelHead"><h2 id="title"></h2>
-      <button id="renameBtn" class="icon" title="Rename"><span class="i">edit</span></button>
-      <button id="deleteBtn" class="icon danger" title="Delete the whole model"><span class="i">delete</span></button></div>
-    <div id="versions"></div>
-    <div class="row small" id="versionActions"><span class="muted grow">Versions are snapshots you saved.</span>
+      <button id="renameBtn" class="icon" title="Rename"><span class="i">edit</span></button></div>
+    <div class="modelActions viewOnly">
+      <button id="editBtn" class="primary" title="Change this model: settings, ask Claude, or a new picture or prompt"><span class="i">edit</span> Edit</button>
+      <button id="dupBtn" title="A separate new model from this version"><span class="i">content_copy</span> Duplicate</button>
+      <button id="deleteBtn" class="danger" title="Delete the whole model"><span class="i">delete</span> Delete</button>
+    </div>
+    <div class="editHead editOnly"><div><b>Editing</b> <span class="muted" id="editWhat"></span><div class="muted">Changes update this version. Undo steps back; Save version keeps a copy.</div></div>
+      <button id="doneBtn" class="primary" title="Back to the model's details"><span class="i">check</span> Done</button></div>
+    <div id="versions" class="viewOnly"></div>
+    <div class="row small viewOnly" id="versionActions"><span class="muted grow">Versions are snapshots you saved.</span>
       <button id="deleteVersionBtn" title="Delete only this version"><span class="i">delete</span> Delete version</button>
     </div>
-    <p id="summary"></p>
-    <button id="reuseBtn" class="wide" hidden title="Put this design's prompt and settings in the form to edit and generate a fresh model"><span class="i">edit</span> New from this prompt</button>
-    <ul id="checks"></ul>
-    <div id="legend"></div>
+    <p id="summary" class="viewOnly"></p>
+    <button id="reuseBtn" class="wide editOnly" hidden title="Put this design's prompt and settings in the form to edit and generate a fresh model"><span class="i">edit</span> New from this prompt</button>
+    <ul id="checks" class="viewOnly"></ul>
+    <div id="legend" class="viewOnly"></div>
 
-    <details id="adjust" class="card" open><summary><span class="i">tune</span> Adjust <span class="muted">free and instant, no AI</span></summary>
+    <details id="adjust" class="card editOnly" open><summary><span class="i">tune</span> Settings <span class="muted">free and instant, no AI</span></summary>
       <div id="adjustFields"></div>
       <button id="adjustBtn" class="wide">Rebuild with these</button>
     </details>
 
-    <div id="printBox" class="card">
+    <div id="printBox" class="card viewOnly">
       <div class="cardHead"><span class="i">schedule</span> Print</div>
       <div id="layoutBox" hidden>
         <div class="muted" id="layoutNote"></div>
@@ -163,8 +168,8 @@
       <div class="row dl"><a id="dl3mf" title="Bambu project file with colors and plates"><span class="i">download</span> 3MF</a><a id="dlStl" title="Plain shape, no colors"><span class="i">download</span> STL</a></div>
     </div>
 
-    <div class="card">
-      <div class="cardHead"><span class="i">smart_toy</span> Talk to Claude about this model</div>
+    <div class="card editOnly">
+      <div class="cardHead"><span class="i">smart_toy</span> Ask Claude for a change</div>
       <div id="chat"></div>
       <div id="chatPics"></div>
       <textarea id="chatInput" rows="3"></textarea>
@@ -172,15 +177,16 @@
         <label class="attach" title="Attach pictures (or drop them on the box)"><span class="i">attach_file</span><input id="chatFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></label>
         <button id="sendBtn" class="primary" style="flex:1"><span class="i">send</span> Send</button>
       </div>
-      <p class="muted">Changes refine this version in place. Undo steps back; Save version keeps one you like.</p>
+      <p class="muted">Describe what to change; Claude refines this version in place.</p>
     </div>
+    <button id="redoBtn" class="wide editOnly" title="Open the full form with this model's settings: a new picture, new photos or a new prompt"><span class="i">refresh</span> <span id="redoText">New picture or prompt</span></button>
 
-    <details class="card"><summary><span class="i">star</span> Test &amp; rate</summary>
+    <details class="card viewOnly"><summary><span class="i">star</span> Test &amp; rate</summary>
       <div id="stars"></div>
       <label>Print result<select id="printResult"><option value="untested">Not printed yet</option><option value="good">Printed well</option><option value="failed">Print failed / wrong</option></select></label>
       <textarea id="notes" rows="2" placeholder="Print notes: fit, strength, colors…"></textarea>
     </details>
-    <details id="scriptBox" class="card"><summary><span class="i">edit</span> Sculta script</summary>
+    <details id="scriptBox" class="card editOnly"><summary><span class="i">edit</span> Sculta script</summary>
       <textarea id="script" rows="14" spellcheck="false"></textarea>
       <button id="runBtn" class="wide">Run edited script</button>
     </details>

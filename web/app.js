@@ -343,7 +343,7 @@ function drawLibrary() {
   $("#library").replaceChildren(...shown.map((p) => el("li", {
     className: [p.id === state.project?.id && !lib.selecting ? "on" : "", lib.picked.has(p.id) ? "picked" : ""].join(" "),
     title: lib.selecting ? "Click to select" : `Open ${p.name}`,
-    onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id))),
+    onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id, undefined, "view"))),
   },
   ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : []),
   p.latest ? thumbImage(p, "libthumb") : el("div", { className: "noThumb" }, icon(KIND_ICON[p.kind] || "architecture")),
@@ -383,11 +383,34 @@ async function deleteProject(p) {
 }
 
 // ---------- project ----------
-async function openProject(id, n) {
+/**
+ * The side panel's mode while a model is open: view (its details, with Edit, Duplicate, Delete), edit (settings,
+ * Claude, script), or redo (the full form with its settings, for a new picture, photos or prompt).
+ * With no model open the form makes a new one.
+ */
+function setMode(mode) {
+  const open = !!state.version;
+  state.mode = open ? mode : "new";
+  $("#left").hidden = open && mode !== "redo";
+  $("#right").hidden = !open || mode === "redo";
+  $("#right").dataset.mode = mode === "edit" ? "edit" : "view";
+  $("#redoCancel").hidden = !(open && mode === "redo");
+  document.body.classList.toggle("viewing", open && mode !== "redo");
+  if (open) $("#editWhat").textContent = `${state.project.name} v${state.version.n}`;
+}
+$("#editBtn").onclick = () => setMode("edit");
+$("#doneBtn").onclick = () => setMode("view");
+$("#redoBtn").onclick = () => { loadIntoForm(state.project, state.version); setMode("redo"); $("#left").scrollTop = 0; };
+$("#redoCancel").onclick = () => setMode("edit");
+async function openProject(id, n, mode) {
+  // Another model opens to its details; the same one (after a change) stays where the user was editing it.
+  const same = state.project?.id === id;
+  mode ||= same && ["edit", "redo"].includes(state.mode) ? "edit" : "view";
   state.project = await api(`projects/${id}`);
   setTab("create");
   const v = state.project.versions.find((x) => x.n === n) || state.project.versions.at(-1);
   await showVersion(v);
+  setMode(mode);
   await loadLibrary();
   if (phone()) scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -396,9 +419,8 @@ const showChecks = (checks) => $("#checks").replaceChildren(...checks.map((c) =>
 
 async function showVersion(v) {
   state.version = v;
-  document.body.classList.toggle("viewing", !!v); // phone: the create form folds away while a model is open
-  $("#right").hidden = !v;
   $("#canvasBar").hidden = !v;
+  setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
   if (!v) { $("#dims").hidden = true; showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
@@ -415,6 +437,7 @@ async function showVersion(v) {
   loadIntoForm(state.project, v);
   $("#summary").textContent = v.summary || v.prompt || "";
   $("#reuseBtn").hidden = kind !== "design" || !v.prompt;
+  $("#redoText").textContent = { design: "Redo from a prompt", art: "Use a new picture", sculpt: "New photos or settings" }[kind] || "New picture or prompt";
   // The color-change guess assumes one plate; with one plate per color Bambu's own numbers below say it.
   showChecks(v.layout === "plates" ? (v.checks || []).filter((c) => !/color changes/.test(c.text)) : v.checks || []);
   // One dot per filament color, with the parts that use it.
@@ -925,7 +948,7 @@ const INFO = {
   kinds: ["The three types, and where colors come from", () => [
     H("h3", "Design"),
     H("p", "Claude writes a CAD script from your words and pictures, and the app builds it into exact shapes: stands, holders, boxes, signs, ornaments, parts. Claude gives each part its color in the script, so the colors are part of the design."),
-    list("Best for exact sizes, fits and anything functional", "Multi-piece designs and glue-together pieces work here only", "Change it by chat, or with Adjust (free, no AI)"),
+    list("Best for exact sizes, fits and anything functional", "Multi-piece designs and glue-together pieces work here only", "Change it with Edit: ask Claude, or change its Settings (free, no AI)"),
     H("h3", "Raised art"),
     H("p", "No AI makes the shape. The app reduces your picture to up to 4 solid colors and stacks them as layers on a base, cut to the shape you pick. If you type a description, Claude only sets the options for you."),
     list("Best for badges, magnets, keychains, coins, coasters", "Colors come from your picture; bold flat art works best"),
@@ -969,10 +992,10 @@ const INFO = {
   hang: ["Hang loops and holes", () => [
     list("Loop on top: a rounded tab sticks out above the shape with the hole in it, so the art isn't cut. Best for ornaments", "Hole inside: punched through the shape near the top, inside the border. Best for keychains with a wide border"),
     list("Hole size: 4 mm takes a keyring; 5 mm an ornament hook or ribbon. The ring around it is 2.5 mm wide", "Position: drag the green ring on the 3D view, or type it: 0 is centered, negative moves it left, positive right (mm)"),
-    H("p", "On an open model, change both in Adjust or in the form and press Update: it rebuilds in seconds, free."),
+    H("p", "On an open model, press Edit and change both in Settings: it rebuilds in seconds, free."),
   ]],
   figColor: ["Figure colors", () => [
-    H("p", "The 3D service returns the model's colors as a texture. The app reduces it to the number of colors you pick and paints those onto the shape as separate filament colors. You can change the number of colors later, free, in Adjust."),
+    H("p", "The 3D service returns the model's colors as a texture. The app reduces it to the number of colors you pick and paints those onto the shape as separate filament colors. You can change the number of colors later, free, in Edit → Settings."),
     H("p", "Color figures print much slower than one color, because the printer changes color on most layers."),
   ]],
   tiers: ["Figure quality tiers", () => {

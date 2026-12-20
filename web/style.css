@@ -90,6 +90,16 @@ aside { background:var(--panel); overflow:auto; }
 #left { border-right:1px solid var(--line); display:flex; flex-direction:column; }
 #createForm { padding:14px 16px 0; display:flex; flex-direction:column; min-height:100%; }
 #right { border-left:1px solid var(--line); padding:14px 16px 24px; background:var(--bg); }
+/* One panel at a time: the form for a new model, or the open model's details (view) and its editing tools (edit). */
+#left[hidden] { display:none; }
+#tab-create:has(> #left[hidden]) { grid-template-columns:380px minmax(0, 1fr); }
+#tab-create:has(> #left[hidden]) > #right { order:-1; border-left:0; border-right:1px solid var(--line); }
+#right[data-mode="view"] .editOnly, #right[data-mode="edit"] .viewOnly { display:none !important; }
+.modelActions { display:grid; grid-template-columns:1.2fr 1fr 1fr; gap:6px; margin:8px 0 10px; }
+.modelActions button { justify-content:center; }
+.editHead { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; margin:8px 0 10px; font-size:13px; }
+.editHead .muted { font-size:12px; }
+#redoBtn { margin-top:10px; }
 #right > .panelHead, #right > #versions, #right > #versionActions, #right > #summary, #right > #checks, #right > #legend { padding:0 2px; }
 .panelHead { display:flex; align-items:center; gap:4px; min-height:32px; }
 .fieldHead { display:flex; align-items:center; gap:4px; margin:12px 0 0; font-size:13px; font-weight:500; }
@@ -247,7 +257,7 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--panel); padding:10px 16px; border-radius:var(--r); max-width:80vw; z-index:5; box-shadow:0 6px 20px rgb(0 0 0 / .2); }
 
 /* ---------- smaller screens ---------- */
-@media (max-width: 1250px) { #tab-create { grid-template-columns:330px minmax(0, 1fr) 340px; } #tab-create:has(> #right[hidden]) { grid-template-columns:330px minmax(0, 1fr); } }
+@media (max-width: 1250px) { #tab-create { grid-template-columns:330px minmax(0, 1fr) 340px; } #tab-create:has(> #right[hidden]) { grid-template-columns:330px minmax(0, 1fr); } #tab-create:has(> #left[hidden]) { grid-template-columns:350px minmax(0, 1fr); } }
 @media (max-width: 1000px) {
   body { height:auto; min-height:100vh; }
   header.top { gap:8px; padding:0 8px; height:auto; flex-wrap:wrap; }
@@ -261,6 +271,7 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
   #stage { height:55vh; order:-2; } #right { order:-1; border-left:0; border-bottom:1px solid var(--line); }
   aside { overflow:visible; }
   #left { border-right:0; }
+  #tab-create:has(> #left[hidden]) > #right { border-right:0; }
   /* a model is open: only the New model bar stays, above it, to start another */
   body.viewing #left { order:-3; border-bottom:1px solid var(--line); }
   body.viewing #createForm { min-height:0; padding-bottom:10px; }

@@ -393,7 +393,7 @@ function colorHeights(opts, labels, w, h, colors, count, colorMm, notes) {
     const share = colors.map((_, c) => (c === bg || !count[c] ? -1 : edge[c] / count[c])), lines = share.indexOf(Math.max(...share));
     lift = colors.map((_, c) => (c === bg || !count[c] ? 0 : c === lines ? 1 : 0.6));
     const names = (v) => keys.filter((_, c) => count[c] && lift[c] === v).join(", ");
-    notes.push({ level: "ok", text: `Key parts stand out: ${[names(1) && `${names(1)} (lines and detail) 1 mm`, names(0.6) && `${names(0.6)} 0.6 mm`, `${keys[bg]} (background) level`].filter(Boolean).join("; ")}. Change any in Adjust` });
+    notes.push({ level: "ok", text: `Key parts stand out: ${[names(1) && `${names(1)} (lines and detail) 1 mm`, names(0.6) && `${names(0.6)} 0.6 mm`, `${keys[bg]} (background) level`].filter(Boolean).join("; ")}. Change any in Edit → Settings` });
   } else if (opts.style === "custom") {
     lift = keys.map((k) => opts.heights[k] || 0);
   }

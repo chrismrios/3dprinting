@@ -27,11 +27,12 @@ figure tiers compare, where colors come from.
    figures, ✨ writes Gemini prompts for the picture or the front, side and back views instead.
 2. **Generate**, then look at the model in 3D. For designs, **Max colors** is a limit (Claude uses fewer when
    the object doesn't need them) and **Render reviews** (0–4) sets how many times Claude checks its render and fixes it.
-3. **Edit it.** With a model open, the form edits it: change anything and press **Update this model** (Undo goes
-   back), or **Save as new model** for a separate copy. The buttons on the 3D view are Undo, **Save version** (a
-   snapshot to come back to), **Duplicate** and **New**. Or **Adjust** sizes and settings in the panel next to the model: a badge's width, a figure's height or colors, a
-   design's measurements. It rebuilds in seconds, free, with no AI.
-4. **Chat** with Claude for anything else. **Undo** and **Save a copy** keep earlier versions.
+3. **Open a model** (after Generate, or from the Gallery) and the panel shows its details: versions, checks, print
+   time and rating, with **Edit**, **Duplicate** and **Delete** at the top.
+4. **Edit** shows the ways to change it: **Settings** (a badge's width, a figure's height or colors, a design's
+   measurements; rebuilt in seconds, free, no AI), **Ask Claude for a change**, the script for designs, and
+   **New picture or prompt** for the full form (Update this model, or Save as new model). **Done** goes back to the
+   details. On the 3D view: **Undo**, **Save version** (a snapshot to come back to), **Slicer view** and **New**.
 5. **Print time and filament** appear by themselves: Bambu Studio slices each new model in the background
    (a few seconds) and shows time, color changes, and filament used.
 6. **Open in Bambu Studio**, or **Send to printer** through Bambu Connect.
@@ -58,7 +59,7 @@ in the form to edit and generate afresh.
 ## Ornaments and keychains
 For raised art, **Hang → Loop on top** adds a rounded tab above the shape with the hole in it, so the art isn't cut,
 in the rim's color. Pick the hole size (4 mm for a keyring, 5 mm for an ornament hook or ribbon) and move it left or
-right by dragging the green ring on the 3D view, or with **Position** in the form or Adjust. **Hole inside** punches it through the border instead. The default
+right by dragging the green ring on the 3D view, or with **Position** in the form or Edit → Settings. **Hole inside** punches it through the border instead. The default
 is in Settings.
 
 ## Raised art: making the picture
@@ -72,10 +73,10 @@ goes back), and add your own looks there. The default width is 80 mm.
 
 ## Raised art: depth and face down
 - **Top → Key parts stand out** lifts the most line-like color (outlines, lettering) 1 mm and the subject's other
-  colors 0.6 mm, and leaves the background level. Adjust then lists every color's height: raise one (+) or sink it
+  colors 0.6 mm, and leaves the background level. Edit → Settings then lists every color's height: raise one (+) or sink it
   (-, down to the color layer minus 0.4 mm; a thicker color layer sinks deeper). Heights go by color, so one color
   moves everywhere it appears.
-- **Print face down** (More options, Adjust or Settings) turns a flat piece over so the picture prints against the
+- **Print face down** (More options, Edit → Settings, or the defaults in Settings) turns a flat piece over so the picture prints against the
   plate: a smooth face, glossy on a smooth plate. It needs a flat top, so it is ignored with raised colors.
 
 ## Slicer view: will it read?

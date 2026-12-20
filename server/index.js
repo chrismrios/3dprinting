@@ -34,7 +34,8 @@ const HOSTS = new Set(["localhost", "127.0.0.1", ...(process.env.PRINT_STUDIO_TA
  *  its paths (compressed: a detailed layer is a few hundred KB of numbers). */
 function toolpaths(req, res, id, n, layer) {
   const model = store.versionFile(id, n, "model.3mf");
-  const tp = model && readToolpaths(join(dirname(model), "slice", "sliced.gcode.3mf"));
+  // Only with its estimate: a sliced file without one is for a shape that has since changed.
+  const tp = model && sliceSummary(id, n) && readToolpaths(join(dirname(model), "slice", "sliced.gcode.3mf"));
   if (!tp || !tp.layers.length) return send(res, 404, { error: "not sliced yet" });
   if (layer === undefined) {
     const { meta } = store.versionData(id, n);
