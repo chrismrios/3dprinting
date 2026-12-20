@@ -7,7 +7,7 @@
 // piece has a matching pocket in its back (keyPocket), so it lands centred and straight even when it is bigger
 // than the plate.
 import { wasm } from "./manifold.js";
-import { checkPrintability, seat } from "./mesh.js";
+import { checkPrintability, seat, volume } from "./mesh.js";
 import { assignFilaments, rgb, hex, nearest } from "./colors.js";
 import { buildRelief } from "./relief.js";
 import { KEY, keyOutline, plateMagnets, sideMagnets } from "./beltkey.js";
@@ -42,7 +42,8 @@ export function beltParams(o = {}) {
     // The art: one theme for every picture prompt, the colors every piece keeps to (with the plates' color, the
     // 4 the AMS holds), one picture per plate or the same on both sides, and each piece's own settings.
     theme: String(o.theme ?? "").slice(0, 200),
-    palette: (Array.isArray(o.palette) ? o.palette : ["#111111", "#FFFFFF", "#C8102E"]).filter(isHex).slice(0, 3),
+    // Empty (the default): the art keeps the pictures' own colors, the most used ones, up to the AMS's 4 with the plates.
+    palette: (Array.isArray(o.palette) ? o.palette : []).filter(isHex).slice(0, 3),
     artSides: o.artSides === "each" ? "each" : "same",
     artNozzle: String(o.artNozzle) === "0.2" ? "0.2" : "0.4",
     // Glued on, or held by magnets so each piece pops off and back on (the user's magnets, from Settings).
@@ -76,7 +77,7 @@ export const BELT_PARAMS = {
   strapMm: "strap width in mm for the slots in the two end plates (0 = no slots)",
   color: "plate color as #rrggbb",
   theme: "what the belt is for, used in every art prompt (league name, year)",
-  palette: "up to 3 more colors as #rrggbb that every art piece keeps to, besides the plate color",
+  palette: "[] (default) to take the art colors from the pictures; or up to 3 #rrggbb colors every art piece keeps to, besides the plate color",
   artNozzle: '"0.4" or "0.2": the nozzle the art pieces print with; 0.2 keeps detail down to 0.2 mm (the plates always print at 0.4)',
   artMagnets: "magnets per art piece: 1 (in the key) or 3 (stronger: one each side of the key too, where the piece is wide enough)",
   artHold: '"glue" (art glued on its key) or "magnets" (magnets in the key and the art, so it pops off and back on)',
@@ -280,19 +281,20 @@ export function fitSize(p, plates, slot) {
  * colors, laid out in a row below the plates. assembled puts it on its plate's key.
  */
 function artPieces(p, plates, pictures = {}, lowest, notes) {
-  const palette = [p.color, ...p.palette].map(rgb), parts = [], built = {}, have = [], sides = {}, magnets = p.artHold === "magnets" ? p.magnet : null;
+  const fixed = p.palette.length > 0, parts = [], built = {}, have = [], sides = {}, magnets = p.artHold === "magnets" ? p.magnet : null;
+  let palette = [p.color, ...p.palette].map(rgb);
   let count = 0;
   let cursor = null, rowTop = lowest - 20, row = [];
   for (const pl of plates) {
     if (!pl.key) continue;
     const slot = slotFor(p, pl), image = pictures[slot];
-    if (!image) continue;
-    if (!built[slot]) {
+    if (!image || built[slot]) continue;
+    {
       const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot), aspect = image.width / image.height;
       // Side magnets only where every plate this art goes on is wide enough for them too.
       const roomy = !!magnets && p.artMagnets === 3 && plates.filter((q) => slotFor(p, q) === slot).every((q) => q.w >= sideMagnets(magnets).minWidth);
       // A thin color layer (0.8 mm) and the thinnest back the key allows keep the belt slim.
-      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.8, style: opts.style || "auto", colors: palette.length, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetSides: roomy });
+      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.8, style: opts.style || "auto", colors: fixed ? palette.length : 4, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetSides: roomy });
       let r = make(opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect)))));
       if (!opts.widthMm) {
         // Fit the art itself (the picture's background is cut away), not the picture: as big as the plate allows.
@@ -300,8 +302,6 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
         if (Math.abs(k - 1) > 0.02) r = make(Math.max(15, Math.min(250, Math.round(r.params.widthMm * k))));
       }
       for (const c of r.checks) if (c.level !== "ok" && !/build volume/.test(c.text)) notes.push({ ...c, text: `${slot} art: ${c.text}` });
-      // Every color keeps to the belt's palette, so the whole belt fits the AMS.
-      for (const q of r.parts) q.color = hex(palette[nearest(rgb(q.color), palette)]);
       built[slot] = r.parts;
       built[slot].sides = !!r.params.beltSides;
       // At most 10 mm proud of the plate.
@@ -309,6 +309,21 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
       if (tall > 10.05) notes.push({ level: "warn", text: `${slot} art stands ${tall.toFixed(1)} mm tall: make it Flat or Key parts stand out to keep it under 10 mm` });
       have.push(slot);
     }
+  }
+  if (!fixed) {
+    // The pictures' own colors, most used first, skipping any close to one already in (the plate color is first, so
+    // art gold close to the plates' gold prints in the same filament): 4 at most, the AMS.
+    const used = new Map();
+    for (const slot of have) for (const q of built[slot]) used.set(q.color.toLowerCase(), (used.get(q.color.toLowerCase()) || 0) + volume(q));
+    const close = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 70;
+    for (const [c] of [...used].sort((a, b) => b[1] - a[1])) if (palette.length < 4 && !palette.some((q) => close(q, rgb(c)))) palette.push(rgb(c));
+  }
+  // Every color keeps to the belt's palette, so the whole belt fits the AMS.
+  for (const slot of have) for (const q of built[slot]) q.color = hex(palette[nearest(rgb(q.color), palette)]);
+  for (const pl of plates) {
+    if (!pl.key) continue;
+    const slot = slotFor(p, pl);
+    if (!built[slot]) continue;
     count++;
     sides[pl.name] = built[slot].sides;
     const src = built[slot], b = bounds2(src), w = b.max[0] - b.min[0], h = b.max[1] - b.min[1];

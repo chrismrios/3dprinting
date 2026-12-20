@@ -828,13 +828,18 @@ test("belt art: each plate's picture becomes keyed raised art in the belt's 4 co
   const { printLayout } = await import("../server/threemf.js");
   const { beltPrompt, colorName } = await import("../web/picture.js");
   const pic = (w, h) => { const rgba = Buffer.alloc(w * h * 4, 255); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = ((x - w / 2) / (w * 0.45)) ** 2 + ((y - h / 2) / (h * 0.45)) ** 2; if (e < 1) rgba.set(e < 0.4 ? [190, 20, 40, 255] : [30, 90, 200, 255], (y * w + x) * 4); } return { width: w, height: h, rgba: rgba.toString("base64") }; };
-  const r = buildBelt({ pieces: { "center plate": { style: "raised" }, "side 1": { widthMm: 60 } } }, { "center plate": pic(300, 200), "side 1": pic(200, 200), "side 2": pic(200, 160), "side 3": pic(200, 200) });
+  const r = buildBelt({ palette: ["#111111", "#FFFFFF", "#C8102E"], pieces: { "center plate": { style: "raised" }, "side 1": { widthMm: 60 } } }, { "center plate": pic(300, 200), "side 1": pic(200, 200), "side 2": pic(200, 160), "side 3": pic(200, 200) });
   const art = r.parts.filter((p) => / art/.test(p.name));
   assert.equal(new Set(art.map((p) => p.name.replace(/ art.*/, ""))).size, 7, "art on all 7 plates");
   assert.deepEqual(r.params.pictures.sort(), ["center plate", "side 1", "side 2", "side 3"]);
   // Held to the plates' gold plus black, white and red: the blue in the pictures became the nearest of those.
   assert.ok(new Set(r.parts.map((p) => p.color.toLowerCase())).size <= 4);
   assert.ok(art.every((p) => ["#111111", "#ffffff", "#c8102e", "#c9a227"].includes(p.color.toLowerCase())), art.map((p) => p.color).join());
+  // By default the art keeps the pictures' own colors: the red and the blue, besides the plates' gold.
+  const own = buildBelt({}, { "center plate": pic(300, 200) });
+  const ownColors = [...new Set(own.parts.filter((p) => / art/.test(p.name)).map((p) => p.color.toLowerCase()))];
+  const near = (c, r, g, b) => Math.hypot(parseInt(c.slice(1, 3), 16) - r, parseInt(c.slice(3, 5), 16) - g, parseInt(c.slice(5, 7), 16) - b) < 60;
+  assert.ok(ownColors.some((c) => near(c, 190, 20, 40)) && ownColors.some((c) => near(c, 30, 90, 200)), ownColors.join());
   // Every part knows where it sits on the finished belt; art sits on top of its plate.
   assert.ok(r.parts.every((p) => p.assembled?.length === 6));
   assert.ok(art.every((p) => p.assembled[5] === 6));

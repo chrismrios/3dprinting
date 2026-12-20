@@ -488,7 +488,7 @@ function beltFit(slot) {
   return { w: step * (k === n ? 0.75 : 1) - 8, h: sh + ((x - cw / 2) / (half - cw / 2)) * (eh - sh) - 8 };
 }
 const slotTitle = (slot) => (slot === "center plate" ? "Center plate" : slot.startsWith("side") ? `Side plates ${slot.split(" ")[1]} (both sides)` : slot[0].toUpperCase() + slot.slice(1));
-function beltPalette() { return [$("#beltColor").value, $("#beltPal1").value, $("#beltPal2").value, $("#beltPal3").value]; }
+function beltPalette() { return [$("#beltColor").value]; }
 function drawBeltSlots() {
   const slots = beltSlots();
   $("#beltSlots").replaceChildren(...slots.map((slot) => {
@@ -865,7 +865,6 @@ function loadIntoForm(project, v) {
     set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#c9a227").toLowerCase());
     set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
     set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4"); set("#beltHold", p.artHold || "glue"); set("#beltMags", String(p.artMagnets || 1)); showBeltMags();
-    (p.palette || []).forEach((c, i) => set(`#beltPal${i + 1}`, c.toLowerCase()));
     for (const k of Object.keys(beltPieces)) delete beltPieces[k];
     for (const [slot, q] of Object.entries(p.pieces || {})) beltPieces[slot] = { idea: q.idea || "", widthMm: q.widthMm || "", style: q.style || "auto" };
     for (const k of Object.keys(beltArt)) delete beltArt[k];
@@ -925,7 +924,7 @@ async function formJob(asNew) {
       lengthMm: v("#beltLength"), sidePlates: v("#beltSides"), centerWidth: v("#beltCW"), centerHeight: v("#beltCH"), centerShape: $("#beltShape").value,
       hinge: $("#beltHinge").value, art: $("#beltArt").value, color: $("#beltColor").value, sideHeight: v("#beltSideH"), endHeight: v("#beltEndH"),
       sweep: v("#beltSweep"), scallop: v("#beltScallop"), thickness: v("#beltT"), strapMm: v("#beltStrap"),
-      theme: $("#beltTheme").value, palette: beltPalette().slice(1), artSides: $("#beltSides2").value, artNozzle: $("#beltArtNozzle").value, artHold: $("#beltHold").value, artMagnets: +$("#beltMags").value,
+      theme: $("#beltTheme").value, palette: [], artSides: $("#beltSides2").value, artNozzle: $("#beltArtNozzle").value, artHold: $("#beltHold").value, artMagnets: +$("#beltMags").value,
       pieces: Object.fromEntries(beltSlots().map((slot) => { const p = beltPieces[slot] || {}; return [slot, { idea: p.idea || "", widthMm: +p.widthMm || 0, style: p.style || "auto" }]; })),
     } });
     // New pictures go up (made smaller, as raised art does); a removed one is null; kept ones stay on the PC.

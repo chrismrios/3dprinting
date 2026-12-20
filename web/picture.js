@@ -91,7 +91,7 @@ export function beltPrompt({ rules, theme, idea, center, widthMm, heightMm, pale
       : "a simple, chunky badge that matches the centerpiece: one symbol with a thick border, readable from across a room",
     width: String(w), height: String(h),
     shape: ratio > 1.15 ? `Landscape, about ${ratio.toFixed(1)}:1 (wider than tall)` : ratio < 0.87 ? `Portrait, about 1:${(1 / ratio).toFixed(1)} (taller than wide)` : "A square image",
-    palette: palette.map(colorName).join(", "),
+    palette: palette.length > 1 ? palette.map(colorName).join(", ") : `${colorName(palette[0])} plus at most 3 other colors (4 in all)`,
     line: `${pct(1, w)} of the image width (about 1 mm when printed)`,
     letters: `${pct(center ? 6 : 5, h)} of the image height (about ${center ? 6 : 5} mm when printed)`,
   };
