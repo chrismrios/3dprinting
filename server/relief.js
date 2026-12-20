@@ -3,7 +3,7 @@ import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors
 import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
-import { keyPocket, artBase, sideMagnets } from "./beltkey.js";
+import { keyPocket, artBase, magnetSpots as keyMagnetSpots } from "./beltkey.js";
 
 // Narrower than this will not print: 0.35 mm with the 0.4 mm nozzle, 0.2 mm with the 0.2 mm nozzle.
 const MIN_FEATURE = { "0.4": 0.35, "0.2": 0.2 };
@@ -89,7 +89,7 @@ function morph(src, w, h, r, want) {
  * instead of being dropped; otherwise a figure loses its outline and melts into its background. Where thickened
  * lines meet, the color furthest from the overall tone wins (black outlines, white lettering), not a mid-tone fill.
  */
-function thickenThin(labels, w, h, r, palette) {
+function thickenThin(labels, w, h, r, palette, everyColor = false) {
   const colors = palette.length, grown = new Array(colors).fill(0);
   if (r < 1) return grown;
   const area = new Array(colors).fill(0);
@@ -99,7 +99,9 @@ function thickenThin(labels, w, h, r, palette) {
   const order = [...area.keys()].sort((a, b) => Math.abs(lum[a] - mean) - Math.abs(lum[b] - mean));
   const thick = [];
   for (const c of order) {
-    if (lum[c] > mean - 40) continue; // outlines are dark; light fuzz is dropped as before
+    // Outlines are dark; light fuzz is dropped as before. everyColor: every color but the biggest (gold lines on a black
+    // badge), so fine linework thickens instead of breaking up.
+    if (everyColor ? c === area.indexOf(Math.max(...area)) : lum[c] > mean - 40) continue;
     const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0)), kept = opening(mask, w, h, r);
     const thin = Uint8Array.from(mask, (v, i) => (v && !kept[i] ? 1 : 0));
     if (!thin.some(Boolean)) continue;
@@ -249,7 +251,10 @@ export function reliefParams(opts = {}) {
     nozzle: String(opts.nozzle) === "0.2" ? "0.2" : "0.4",
     // A belt piece held by magnets: {dia, thick} of the user's magnets; sides false keeps to the one in the key.
     beltMagnet: opts.beltMagnet && +opts.beltMagnet.dia > 0 && +opts.beltMagnet.thick > 0 ? { dia: +opts.beltMagnet.dia, thick: +opts.beltMagnet.thick } : null,
-    beltMagnetSides: opts.beltMagnetSides !== false,
+    beltMagnetCount: +opts.beltMagnetCount === 4 ? 4 : 2,
+    // The most any color stands out (Key parts stand out): a belt keeps its art low.
+    liftMax: clamp(opts.liftMax, 0, 3, 3),
+    thickenAll: opts.thickenAll === true,
   };
 }
 
@@ -266,7 +271,7 @@ export function buildRelief(image, input) {
     if (magnetDia > 0) notes.push({ level: "warn", text: "No magnet pockets: the belt key pocket takes the back" });
     magnetDia = 0;
     const need = +artBase(opts.beltMagnet).toFixed(1);
-    if (baseMm < need) { notes.push({ level: "ok", text: `Base made ${need} mm thick (was ${baseMm}) so 1 mm of plastic covers the belt key pocket${opts.beltMagnet ? " and its magnet" : ""}` }); baseMm = need; }
+    if (baseMm < need) { notes.push({ level: "ok", text: `Base made ${need} mm thick (was ${baseMm}) so plastic covers the belt key pocket${opts.beltMagnet ? " and the magnets" : ""}` }); baseMm = need; }
   }
 
   // Background and crop: the object's width is what the user asked for, not the image's.
@@ -326,7 +331,7 @@ export function buildRelief(image, input) {
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
   // Soft-edge colors go first, so only real lines are thickened.
   removeFringes(labels, w, h, colors.length);
-  const grown = thickenThin(labels, w, h, r, colors);
+  const grown = thickenThin(labels, w, h, r, colors, opts.thickenAll);
   const { lost, total } = removeThin(labels, w, h, r, colors.length);
   removeFringes(labels, w, h, colors.length);
   removeDiagonals(labels, w, h);
@@ -377,16 +382,18 @@ export function buildRelief(image, input) {
       // Where the hang hole is once seated, for the viewer's drag handle (cells → mm, y up as in traceBorders).
       const pre = bounds(parts);
       seat(parts);
-      let beltSides = false;
+      let beltSpots = [];
       if (opts.beltKey) {
         // Centred on the piece (seat put its middle at 0, 0); wide side down, as the plate's key.
         // Magnets beside the key too when the piece is wide enough to hold them with plastic all round.
-        const m = opts.beltMagnet, side = !!m && opts.beltMagnetSides && pre.max[0] - pre.min[0] >= sideMagnets(m).minWidth;
-        const k = keyPocket(parts[0], 0, 0, m, side);
+        const m = opts.beltMagnet;
+        beltSpots = m ? keyMagnetSpots(m, pre.max[0] - pre.min[0], pre.max[1] - pre.min[1], opts.beltMagnetCount) : [];
+        if (m && !beltSpots.length) notes.push({ level: "warn", text: "Too small for magnets beside its key: glue this piece on" });
+        const k = keyPocket(parts[0], 0, 0, m, beltSpots);
         parts[0] = k.mesh;
-        beltSides = side;
+        const n = beltSpots.length;
         notes.push(k.inside
-          ? { level: "ok", text: m ? `Belt key pocket in the back, centred, with ${side ? 3 : 1} magnet pocket${side ? "s" : ""} (${m.dia} × ${m.thick} mm): it pops off and back on` : `Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it` }
+          ? { level: "ok", text: n ? `Belt key pocket in the back, centred, with ${n} magnet pockets (${m.dia} × ${m.thick} mm) beside it: it pops off and back on` : `Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it` }
           : { level: "warn", text: "The belt key pocket runs off the piece or into a gap: give it a backing shape or make it bigger" });
       }
       let holeAt = hole && [+(hole.cx * cell - (pre.min[0] + pre.max[0]) / 2).toFixed(2), +((h - hole.cy) * cell - (pre.min[1] + pre.max[1]) / 2).toFixed(2), +(pre.max[2] - pre.min[2]).toFixed(2)];
@@ -397,7 +404,7 @@ export function buildRelief(image, input) {
         if (holeAt) holeAt = [-holeAt[0], holeAt[1], holeAt[2]];
         notes.push({ level: "ok", text: "Printed face down: the picture is on the bed for a smooth face (glossy on a smooth plate, textured on a textured one); the 3D view shows its back" });
       }
-      return { parts, params: { ...opts, heights, faceDown, ...(holeAt && { holeAt }), ...(opts.beltKey && { beltSides }) }, checks: [...checkPrintability(parts), ...notes] };
+      return { parts, params: { ...opts, heights, faceDown, ...(holeAt && { holeAt }), ...(opts.beltKey && { beltSpots }) }, checks: [...checkPrintability(parts), ...notes] };
     }
   }
 }
@@ -426,6 +433,9 @@ function colorHeights(opts, labels, w, h, colors, count, colorMm, notes) {
   } else if (opts.style === "custom") {
     lift = keys.map((k) => opts.heights[k] || 0);
   }
+  // Kept low (liftMax), the key parts keep their order: everything scales down together.
+  const top = Math.max(0, ...lift);
+  if (top > (opts.liftMax ?? 3)) lift = lift.map((v) => (v > 0 ? +((v * opts.liftMax) / top).toFixed(2) : v));
   // A color can sink only into its own layer, keeping 0.4 mm of it.
   lift = lift.map((v, c) => {
     if (v >= MIN_COLOR_MM - colorMm) return v;

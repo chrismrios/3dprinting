@@ -447,6 +447,10 @@ async function showVersion(v) {
   $("#legend").replaceChildren(...[...byColor].map(([c, names]) => el("span", {}, el("span", { className: "dot", style: `background:${c}` }), ` ${names.join(", ")}`)));
   $("#dl3mf").href = url("model.3mf");
   $("#dlStl").href = url("model.stl");
+  // A belt also comes as two print files, each set up for its own nozzle, so the 0.2 art needs no switching.
+  const twoFiles = kind === "belt" && v.parts.some((p) => / art/.test(p.name));
+  $("#beltFiles").hidden = !twoFiles;
+  if (twoFiles) { $("#dlPlates").href = url("plates.3mf"); $("#dlArt").href = url("art.3mf"); $("#dlArtText").textContent = `Art (${v.params?.artNozzle || "0.4"})`; }
   $("#stars").replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", { textContent: i <= v.rating ? "★" : "☆", title: `${i} star`, onclick: guard(() => rate({ rating: i === v.rating ? 0 : i })) })));
   $("#printResult").value = v.printResult;
   $("#notes").value = v.notes;
@@ -650,7 +654,7 @@ const ADJUST = {
     ["sweep", "Sweep (mm)", { min: 0, max: 80 }], ["scallop", "Edge bulge (mm)", { min: 0, max: 12, step: 0.5 }],
     ["thickness", "Thickness (mm)", { min: 5, max: 10, step: 0.5 }], ["strapMm", "Strap width (mm)", { min: 0, max: 50 }],
     ["artNozzle", "Art nozzle", [["0.4", "0.4 mm"], ["0.2", "0.2 mm (finer detail)"]]],
-    ["artHold", "Hold art with", [["glue", "Glue"], ["magnets", "Magnets (pop off)"]]], ["artMagnets", "Magnets per piece", [["1", "1"], ["3", "3 (stronger)"]]],
+    ["artHold", "Hold art with", [["glue", "Glue"], ["magnets", "Magnets (pop off)"]]], ["artMagnets", "Magnets per piece", [["2", "2"], ["4", "4 (stronger)"]]],
   ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
@@ -862,9 +866,9 @@ function loadIntoForm(project, v) {
   }
   if (project.kind === "belt") {
     set("#beltLength", p.lengthMm); set("#beltSides", p.sidePlates); set("#beltCW", p.centerWidth); set("#beltCH", p.centerHeight);
-    set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#c9a227").toLowerCase());
+    set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#111111").toLowerCase());
     set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
-    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4"); set("#beltHold", p.artHold || "glue"); set("#beltMags", String(p.artMagnets || 1)); showBeltMags();
+    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4"); set("#beltHold", p.artHold || "glue"); set("#beltMags", String((p.artMagnets || 2) >= 3 ? 4 : 2)); showBeltMags();
     for (const k of Object.keys(beltPieces)) delete beltPieces[k];
     for (const [slot, q] of Object.entries(p.pieces || {})) beltPieces[slot] = { idea: q.idea || "", widthMm: q.widthMm || "", style: q.style || "auto" };
     for (const k of Object.keys(beltArt)) delete beltArt[k];

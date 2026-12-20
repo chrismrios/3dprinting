@@ -10,7 +10,7 @@ import { wasm } from "./manifold.js";
 import { checkPrintability, seat, volume } from "./mesh.js";
 import { assignFilaments, rgb, hex, nearest } from "./colors.js";
 import { buildRelief } from "./relief.js";
-import { KEY, keyOutline, plateMagnets, sideMagnets } from "./beltkey.js";
+import { KEY, keyOutline, plateMagnets } from "./beltkey.js";
 export { KEY, keyOutline, keyPocket, KEY_BASE } from "./beltkey.js";
 import { platePlan } from "./threemf.js";
 
@@ -38,7 +38,7 @@ export function beltParams(o = {}) {
     hinge: pick(o.hinge, ["snug", "loose"], "snug"),
     art: pick(o.art, ["all", "center", "none"], "all"),
     strapMm: num(o.strapMm, 25, 0, 50),
-    color: isHex(o.color) ? o.color : "#C9A227",
+    color: isHex(o.color) ? o.color : "#111111",
     // The art: one theme for every picture prompt, the colors every piece keeps to (with the plates' color, the
     // 4 the AMS holds), one picture per plate or the same on both sides, and each piece's own settings.
     theme: String(o.theme ?? "").slice(0, 200),
@@ -48,7 +48,7 @@ export function beltParams(o = {}) {
     artNozzle: String(o.artNozzle) === "0.2" ? "0.2" : "0.4",
     // Glued on, or held by magnets so each piece pops off and back on (the user's magnets, from Settings).
     artHold: o.artHold === "magnets" ? "magnets" : "glue",
-    artMagnets: +o.artMagnets === 3 ? 3 : 1, // per piece: 1 in the key, or 3 (one each side too) where they fit
+    artMagnets: +o.artMagnets >= 3 ? 4 : 2, // per piece, beside the key: a pair, or two pairs where they fit
     magnet: { dia: num(o.magnet?.dia, 6, 2, 20), thick: num(o.magnet?.thick, 2, 0.5, 5) },
     pieces: Object.fromEntries(Object.entries(o.pieces && typeof o.pieces === "object" ? o.pieces : {})
       .filter(([k]) => SLOT.test(k)).map(([k, v]) => [k, {
@@ -79,7 +79,7 @@ export const BELT_PARAMS = {
   theme: "what the belt is for, used in every art prompt (league name, year)",
   palette: "[] (default) to take the art colors from the pictures; or up to 3 #rrggbb colors every art piece keeps to, besides the plate color",
   artNozzle: '"0.4" or "0.2": the nozzle the art pieces print with; 0.2 keeps detail down to 0.2 mm (the plates always print at 0.4)',
-  artMagnets: "magnets per art piece: 1 (in the key) or 3 (stronger: one each side of the key too, where the piece is wide enough)",
+  artMagnets: "magnets per art piece, beside its key: 2, or 4 (stronger, where the piece is big enough)",
   artHold: '"glue" (art glued on its key) or "magnets" (magnets in the key and the art, so it pops off and back on)',
   artSides: '"same" (one picture for each pair of side plates) or "each" (a picture per plate)',
   pieces: '{"center plate" | "side 1" | "left 1" …: {widthMm (0 = fit the plate), style: "flat" | "auto" (key parts stand out) | "raised", idea}}',
@@ -192,14 +192,18 @@ export function buildBelt(input = {}, art0 = {}) {
     if (center) { const s = centerShape(p, o); if (s) m = m.add(prism(s, T)); }
     if (i > 0) m = hinge(m, joints[i - 1], 1, hole);
     if (i < count - 1) m = hinge(m, joints[i], 0, hole);
-    // The art key, square to the belt's curve at the plate's middle.
-    const xm = center ? 0 : end ? (i === 0 ? (xb - o.half) / 2 : (xa + o.half) / 2) : (xa + xb) / 2;
+    // An end plate's strap slot, near the end; its art keeps between the hinge and the slot.
+    const strap = end && count > 1 && p.strapMm > 0;
+    const xs = strap ? Math.sign(i === 0 ? xb : xa) * (o.half - endRadius(o, i === 0 ? xb : xa) - 6) : 0;
+    const artFrom = i === 0 ? xb : xa, artTo = !end ? (i === 0 ? xa : xb) : strap ? xs - Math.sign(xs) * 2 : (i === 0 ? -o.half : o.half) * 0.75 + artFrom * 0.25;
+    // The art key, square to the belt's curve in the middle of the room for art.
+    const xm = center ? 0 : (artFrom + artTo) / 2;
     const [cx, cy] = o.c(xm), n = o.normal(xm), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI - 90;
     const keyed = p.art === "all" || (p.art === "center" && center);
     if (keyed) m = m.add(prism(keyOutline(), KEY.depth, T).rotate([0, 0, deg]).translate([cx, cy, 0]));
     // Strap slots through the two end plates, square to the belt, near the end.
-    if (end && count > 1 && p.strapMm > 0) {
-      const x0 = i === 0 ? xb : xa, xs = Math.sign(x0) * (o.half - endRadius(o, x0) - 6), [cx, cy] = o.c(xs), n = o.normal(xs), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI;
+    if (strap) {
+      const [cx, cy] = o.c(xs), n = o.normal(xs), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI;
       const len = Math.min(p.strapMm + 2, 2 * o.h(xs) - 10);
       if (len < p.strapMm + 2) notes.push({ level: "warn", text: `The end plates are only tall enough for a ${Math.floor(len - 2)} mm strap` });
       m = m.subtract(prism(roundedRect(0, 0, len, 4, 1.9), T + 2, -1).rotate([0, 0, deg]).translate([cx, cy, 0]));
@@ -207,7 +211,7 @@ export function buildBelt(input = {}, art0 = {}) {
     const name = center ? "center plate" : `${i < mid ? "left" : "right"} ${Math.round(Math.abs(i - mid))}`;
     parts.push({ name, m, order: i });
     // Room for art on this plate: its length along the belt (the end plates' strap slots left clear) and height.
-    const w = center ? p.centerWidth : end ? Math.abs(xb - xa) * 0.75 : Math.abs(xb - xa), h = center ? Math.max(p.centerHeight, p.sideHeight) : 2 * o.h(xm);
+    const w = center ? p.centerWidth : Math.abs(artTo - artFrom), h = center ? Math.max(p.centerHeight, p.sideHeight) : 2 * o.h(xm);
     plates.push({ name, key: keyed ? [cx, cy] : null, deg, w, h });
   }
   // Spread the plates a little apart along the belt (each prints on its own), keeping the belt's order.
@@ -219,7 +223,7 @@ export function buildBelt(input = {}, art0 = {}) {
     let m = plate;
     // Magnets: pockets opening upward in the top of the key (and beside it, as the art has them), under the art.
     const pl = plates[order];
-    if (p.artHold === "magnets" && art.sides[name] !== undefined)
+    if (p.artHold === "magnets" && art.sides[name]?.length)
       m = m.subtract(plateMagnets(p.magnet, art.sides[name], T).rotate([0, 0, pl.deg]).translate([pl.key[0], pl.key[1], 0]));
     const dx = (order - mid) * gap, shifted = m.translate([dx, 0, 0]);
     const mesh = meshOf(shifted);
@@ -238,10 +242,10 @@ export function buildBelt(input = {}, art0 = {}) {
   checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
   if (art.count) {
     const tall = Math.max(...art.parts.map((q) => bounds2([q]).max[2]));
-    checks.push({ level: tall + T > 14 ? "warn" : "ok", text: `Thickness: ${T} mm plates, art ${tall.toFixed(1)} mm on top, ${(T + tall).toFixed(1)} mm in all where there's art${p.artHold === "magnets" ? " (the magnets need about 2 mm of it)" : ""}` });
+    checks.push({ level: tall + T > 14 ? "warn" : "ok", text: `Thickness: ${T} mm plates, art ${tall.toFixed(1)} mm on top, ${(T + tall).toFixed(1)} mm in all where there's art` });
   }
   if (art.count && p.artHold === "magnets") {
-    const n = Object.values(art.sides).reduce((s, x) => s + (x ? 3 : 1), 0);
+    const n = Object.values(art.sides).reduce((s, x) => s + x.length, 0);
     checks.push({ level: "ok", text: `Magnets: ${2 * n} of your ${p.magnet.dia} × ${p.magnet.thick} mm magnets, ${n} in the plates and ${n} in the art. Stick each pair together, glue one into the plate, put glue in the art's pocket and press the art on: the pair lines up the right way round` });
   }
   if (art.count) checks.push({ level: "ok", text: p.artNozzle === "0.2"
@@ -292,9 +296,9 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
     {
       const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot), aspect = image.width / image.height;
       // Side magnets only where every plate this art goes on is wide enough for them too.
-      const roomy = !!magnets && p.artMagnets === 3 && plates.filter((q) => slotFor(p, q) === slot).every((q) => q.w >= sideMagnets(magnets).minWidth);
       // A thin color layer (0.8 mm) and the thinnest back the key allows keep the belt slim.
-      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.8, style: opts.style || "auto", colors: fixed ? palette.length : 4, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetSides: roomy });
+      // Art about half the plate's thickness: the thinnest back, a 0.6 mm color layer, raised parts 0.4 mm at most.
+      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.6, liftMax: 0.4, thickenAll: true, style: opts.style || "auto", colors: fixed ? palette.length : 4, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetCount: p.artMagnets });
       let r = make(opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect)))));
       if (!opts.widthMm) {
         // Fit the art itself (the picture's background is cut away), not the picture: as big as the plate allows.
@@ -303,7 +307,7 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
       }
       for (const c of r.checks) if (c.level !== "ok" && !/build volume/.test(c.text)) notes.push({ ...c, text: `${slot} art: ${c.text}` });
       built[slot] = r.parts;
-      built[slot].sides = !!r.params.beltSides;
+      built[slot].sides = r.params.beltSpots || [];
       // At most 10 mm proud of the plate.
       const tall = bounds2(r.parts).max[2];
       if (tall > 10.05) notes.push({ level: "warn", text: `${slot} art stands ${tall.toFixed(1)} mm tall: make it Flat or Key parts stand out to keep it under 10 mm` });

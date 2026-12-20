@@ -13,7 +13,7 @@ import { spendEstimate } from "./generate.js";
 import { sliceVersion, sliceSummary, sendToBambuConnect, hasBambuConnect } from "./bambu.js";
 import { readToolpaths } from "./toolpaths.js";
 import { buildPrompt } from "./assist.js";
-import { printLayout } from "./threemf.js";
+import { printLayout, write3MF } from "./threemf.js";
 import { PNG } from "pngjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -189,6 +189,16 @@ async function api(req, res, path) {
       if (c === "toolpaths" && m === "GET") return toolpaths(req, res, id, n, parts[5]);
       if (c === "send" && m === "POST") return await sendToBambuConnect(id, n), send(res, 200, {});
       if (c === "thumb.png" && m === "PUT") return store.saveThumb(id, n, Buffer.from(String((await body(req)).png || ""), "base64")), send(res, 200, {});
+      // A belt as two print files, each with its own nozzle: the plates at 0.4 and the art at its art nozzle.
+      if (["plates.3mf", "art.3mf"].includes(c) && m === "GET") {
+        const v = store.versionData(id, n).meta, group = c.replace(".3mf", ""), all = JSON.parse(readFileSync(store.versionFile(id, n, "mesh.json"), "utf8"));
+        const mine = all.filter((q) => q.printGroup === group);
+        if (!mine.length) return send(res, 404, { error: "not found" });
+        const nozzle = group === "art" ? v.params?.artNozzle || "0.4" : "0.4";
+        const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
+        res.writeHead(200, { "Content-Type": "model/3mf", "Content-Disposition": `attachment; filename="${safe}-v${+n}-${group}-${nozzle}mm.3mf"` });
+        return res.end(write3MF(mine, `${store.getProject(id).name} ${group}`, { platePerPiece: v.layout === "plates", nozzle }));
+      }
       if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {
         const p = store.versionFile(id, n, c);
         if (!p) return send(res, 404, { error: "not found" });

@@ -118,7 +118,7 @@
         <div class="grid2"><label>Center shape<select id="beltShape"><option value="classic">Classic (full oval)</option><option value="shield">Shield</option><option value="rounded">Rounded rectangle</option><option value="plain">Plain band</option></select></label>
           <label><span class="lab">Hinges <button type="button" class="info" data-info="belt" title="How the belt goes together"><span class="i">info</span></button></span><select id="beltHinge" title="From your hinge test"><option value="snug">Snug (2.0 mm, holds its shape)</option><option value="loose">Looser (2.15 mm, drapes)</option></select></label></div>
         <div class="grid2"><label>Art keys<select id="beltArt" title="A raised key in the middle of each plate; art pieces with a Belt key pocket drop onto it"><option value="all">Every plate</option><option value="center">Center plate only</option><option value="none">None</option></select></label>
-          <label>Plate color<input id="beltColor" type="color" value="#c9a227" title="The color the plates are shown and exported in"></label></div>
+          <label>Plate color<input id="beltColor" type="color" value="#111111" title="The color the plates are shown and exported in"></label></div>
         <details><summary>More options</summary>
           <div class="grid2"><label>Height by the center (mm)<input id="beltSideH" type="number" value="80" min="30" max="200"></label>
             <label>Height at the ends (mm)<input id="beltEndH" type="number" value="60" min="25" max="200"></label></div>
@@ -132,7 +132,7 @@
         <div class="grid2"><p class="muted small" style="margin:0;align-self:center">Art colors come from your pictures: the most used, up to 4 with the plate color.</p>
           <label>Art nozzle<select id="beltArtNozzle" title="The nozzle the art pieces print with. 0.2 keeps detail down to 0.2 mm; the plates always print at 0.4"><option value="0.4">0.4 mm</option><option value="0.2">0.2 mm (finer detail)</option></select></label></div>
         <div class="grid2"><label>Hold art with<select id="beltHold" title="Glue: permanent. Magnets: pockets in the plate's key and the art's back for your magnets (Settings), so each piece pops off and back on"><option value="glue">Glue</option><option value="magnets">Magnets (pop off)</option></select></label>
-          <label id="beltMagsBox">Magnets per piece<select id="beltMags" title="1 sits in the key. 3 adds one each side of the key where the piece is wide enough: holds tighter"><option value="1">1</option><option value="3">3 (stronger)</option></select></label></div>
+          <label id="beltMagsBox">Magnets per piece<select id="beltMags" title="Beside the key: a pair, or two pairs where the piece is big enough (holds tighter)"><option value="2">2</option><option value="4">4 (stronger)</option></select></label></div>
         <div class="grid2"><label>Side plates<select id="beltSides2" title="One picture for each pair of side plates, or one per plate"><option value="same">Same art both sides</option><option value="each">A picture per plate</option></select></label><span></span></div>
         <div id="beltSlots"></div>
         <p class="muted">Free and instant. Each picture becomes raised art sized to its plate (or the width you give), with a pocket that drops over the plate's key.</p>
@@ -200,6 +200,7 @@
       <div class="grid2"><button id="sliceBtn" title="Slice in Bambu Studio on this PC for time and filament"><span class="i">timer</span> <span id="sliceText">Check print time</span></button><button id="sendBtn2" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there"><span class="i">send</span> Send to printer</button></div>
       <button id="openBtn" class="primary wide" title="Open the project in Bambu Studio to slice and print"><span class="i">open_in_new</span> Open in Bambu Studio</button>
       <div class="row dl"><a id="dl3mf" title="Bambu project file with colors and plates"><span class="i">download</span> 3MF</a><a id="dlStl" title="Plain shape, no colors"><span class="i">download</span> STL</a></div>
+      <div class="row dl" id="beltFiles" hidden><a id="dlPlates" title="Just the belt plates, set up for the 0.4 nozzle"><span class="i">download</span> Belt plates (0.4)</a><a id="dlArt" title="Just the art pieces, set up for the art nozzle"><span class="i">download</span> <span id="dlArtText">Art</span></a></div>
     </div>
 
     <div class="card editOnly">
