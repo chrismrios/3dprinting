@@ -3,6 +3,7 @@
 //   relief: a picture becomes raised or flat multi-color artwork (coins, magnets, badges).
 //   sculpt: an image-to-3D service (or a file) makes the shape; we make it printable.
 //   chat:   talk about a model; changes refine the current version in place.
+import { PNG } from "pngjs";
 import { readFileSync } from "node:fs";
 import { askClaude } from "./llm.js";
 import { runScript, languageSpec } from "./engine.js";
@@ -198,6 +199,12 @@ async function sculpted(job, image, emit, signal) {
 }
 
 /** Belt maker: plates, hinges and art keys from its settings. Instant and free. */
+/** A picture sent as PNG (base64) → the { width, height, rgba } the relief builder reads. */
+function pngImage(b64) {
+  const png = PNG.sync.read(Buffer.from(b64, "base64"));
+  return { width: png.width, height: png.height, rgba: Buffer.from(png.data).toString("base64") };
+}
+
 async function belt(job, emit, signal) {
   // Magnets are the user's own (Settings), like every magnet pocket.
   let params = beltParams({ ...job.belt, magnet: store.myMagnet() }), summary = "";
@@ -210,7 +217,7 @@ async function belt(job, emit, signal) {
   // Each slot's picture: new ones from the form, the rest kept from the version being updated (or copied).
   const was = job.update && job.projectId ? store.source(job.projectId, job.n) : job.from?.projectId ? store.source(job.from.projectId, job.from.n) : null;
   const art = { ...(was?.art || {}) };
-  for (const [slot, image] of Object.entries(job.beltArt || {})) if (image === null) delete art[slot]; else art[slot] = image;
+  for (const [slot, image] of Object.entries(job.beltArt || {})) if (image === null) delete art[slot]; else art[slot] = image?.png ? pngImage(image.png) : image;
   emit({ type: "status", text: Object.keys(art).length ? "Building the belt and its art…" : "Building the belt…" });
   const built = buildBelt(params, art);
   const v = save(job, { ...built, summary: summary || built.summary, source: { art } }, "belt");

@@ -291,10 +291,13 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
   let cursor = null, rowTop = lowest - 20, row = [];
   for (const pl of plates) {
     if (!pl.key) continue;
-    const slot = slotFor(p, pl), image = pictures[slot];
-    if (!image || built[slot]) continue;
+    const slot = slotFor(p, pl), image0 = pictures[slot];
+    if (!image0 || built[slot]) continue;
     {
-      const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot), aspect = image.width / image.height;
+      const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot);
+      // About 0.06 mm a pixel once printed (a third of the 0.2 nozzle's line) is all the detail that prints: a big
+      // picture for a small piece is scaled down first, so the piece builds faster and its model stays light.
+      const image = shrink(image0, Math.ceil(((opts.widthMm || Math.max(fit.w, fit.h)) / 0.06) * 1.3)), aspect = image.width / image.height;
       // Side magnets only where every plate this art goes on is wide enough for them too.
       // A thin color layer (0.8 mm) and the thinnest back the key allows keep the belt slim.
       // Art about half the plate's thickness: the thinnest back, a 0.6 mm color layer, raised parts 0.4 mm at most.
@@ -347,6 +350,22 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
     });
   }
   return { parts, count, pictures: have, sides };
+}
+/** A { width, height, rgba } picture box-filtered down so its longer side is at most max pixels. */
+function shrink(image, max) {
+  const k = max / Math.max(image.width, image.height);
+  if (k >= 1) return image;
+  const src = Buffer.from(image.rgba, "base64"), w = Math.max(1, Math.round(image.width * k)), h = Math.max(1, Math.round(image.height * k)), out = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor(y / k), y1 = Math.min(image.height, Math.max(y0 + 1, Math.floor((y + 1) / k)));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor(x / k), x1 = Math.min(image.width, Math.max(x0 + 1, Math.floor((x + 1) / k))), acc = [0, 0, 0, 0];
+      for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) { const i = (yy * image.width + xx) * 4; for (let c = 0; c < 4; c++) acc[c] += src[i + c]; }
+      const n = (y1 - y0) * (x1 - x0);
+      for (let c = 0; c < 4; c++) out[(y * w + x) * 4 + c] = Math.round(acc[c] / n);
+    }
+  }
+  return { width: w, height: h, rgba: out.toString("base64") };
 }
 const bounds2 = (parts) => {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

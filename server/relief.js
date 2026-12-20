@@ -7,7 +7,7 @@ import { keyPocket, artBase, magnetSpots as keyMagnetSpots } from "./beltkey.js"
 
 // Narrower than this will not print: 0.35 mm with the 0.4 mm nozzle, 0.2 mm with the 0.2 mm nozzle.
 const MIN_FEATURE = { "0.4": 0.35, "0.2": 0.2 };
-const MAX_SIDE = 1200;
+const MAX_SIDE = 2048;
 
 /** The image's main colors: the most common color bins that differ clearly, refined by k-means. */
 function palette(pixels, k) {

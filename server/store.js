@@ -212,7 +212,8 @@ export const deleteProject = (id) => rmSync(dir(id), { recursive: true, force: t
 /** The Bambu project for a version's parts, with its plates and the nozzle it prints with. */
 const project3MF = (parts, name, { layout, nozzle } = {}) => write3MF(parts, name, { platePerPiece: layout === "plates", nozzle: nozzle || "0.4" });
 function writeFiles(d, name, data, meta = {}) {
-  writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts));
+  // Coordinates to 0.0001 mm: float32 noise past that only makes the file (and the phone's download) twice as big.
+  writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts, (k, v) => (k === "positions" ? Array.from(v, (x) => Math.round(x * 1e4) / 1e4) : v)));
   writeFileSync(join(d, "model.stl"), writeSTL(data.parts));
   writeFileSync(join(d, "model.3mf"), project3MF(data.parts, name, meta));
   if (data.png) writeFileSync(join(d, "preview.png"), data.png);

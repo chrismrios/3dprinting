@@ -936,7 +936,8 @@ async function formJob(asNew) {
     for (const [slot, a] of Object.entries(beltArt)) {
       if (!a) continue;
       if (a.removed) job.beltArt[slot] = null;
-      else if (a.file) { const canvas = await fileToCanvas(a.file, 1000), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height); job.beltArt[slot] = { width: canvas.width, height: canvas.height, rgba: base64(data) }; }
+      // Up to 2048 px, the size Gemini makes: belt art is traced at full detail. Sent as PNG (flat art packs small).
+      else if (a.file) job.beltArt[slot] = { png: (await fileToCanvas(a.file, 2048)).toDataURL("image/png").split(",")[1] };
     }
     if (!edit) job.from = from; // Save as new model keeps the open belt's pictures
     job.name ||= `Belt ${v("#beltLength")} mm`;
