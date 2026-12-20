@@ -159,6 +159,7 @@ async function api(req, res, path) {
       if (c === "duplicate" && m === "POST") return send(res, 200, store.duplicateProject(id, n, (await body(req)).name));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
       if (c === "layout" && m === "PUT") return send(res, 200, store.setLayout(id, n, (await body(req)).layout));
+      if (c === "nozzle" && m === "PUT") return send(res, 200, store.setNozzle(id, n, String((await body(req)).nozzle)));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
       if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});
       if (c === "toolpaths" && m === "GET") return toolpaths(req, res, id, n, parts[5]);

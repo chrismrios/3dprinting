@@ -463,6 +463,7 @@ async function showVersion(v) {
   showAdjust(v, parts);
   showDims(parts);
   showLayout(v, parts);
+  showNozzle(v);
 }
 /** Raised art with a hang hole: a green ring on the 3D view to drag it along the top; letting go rebuilds there. */
 function showHoleHandle(v) {
@@ -504,6 +505,18 @@ for (const b of document.querySelectorAll("#layoutBox [data-layout]")) b.onclick
   for (const x of $("#layoutBox").querySelectorAll("[data-layout]")) x.classList.toggle("on", x.dataset.layout === meta.layout);
   await slice(v, true); // new plates, new numbers
 });
+function showNozzle(v) {
+  for (const b of $("#nozzleBox").querySelectorAll("[data-nozzle]")) b.classList.toggle("on", b.dataset.nozzle === (v.nozzle || "0.4"));
+}
+for (const b of document.querySelectorAll("#nozzleBox [data-nozzle]")) b.onclick = guard(async () => {
+  const v = state.version;
+  if ((v.nozzle || "0.4") === b.dataset.nozzle) return;
+  const meta = await api(`projects/${state.project.id}/v/${v.n}/nozzle`, "PUT", { nozzle: b.dataset.nozzle });
+  Object.assign(v, { nozzle: meta.nozzle });
+  showNozzle(v);
+  toast(`Set for the ${meta.nozzle} mm nozzle: swap it on the printer to match`);
+  await slice(v, true); // new layer height, new print time
+});
 /** The model's size in the corner of the 3D view, as the printer will make it. */
 function showDims(parts) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -521,10 +534,19 @@ const ADJUST = {
     ["magnet", "Magnet", null], ["magnetCount", "How many magnets", null], ["hangLoop", "Hang", null], ["holeDia", "Hole size (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
     ["baseMm", "Base thickness (mm)", { min: 0.6, max: 10, step: 0.2 }], ["colorMm", "Color layer (mm)", { min: 0.2, max: 5, step: 0.2 }],
   ],
+  sculpted: () => [
+    ["widthMm", "Width (mm)", { min: 30, max: 250 }], ["depthMm", "Carving depth (mm)", { min: 1, max: 30, step: 0.5 }],
+    ["cliffs", "Soften drops", [["0", "Keep (deepest, sharp edges)"], ["0.3", "Light"], ["0.6", "Medium (rounded)"], ["1", "Strong"], ["1.5", "Strongest (flattest)"]]],
+    ["pop", "Pop", [["0", "None (as estimated)"], ["0.75", "Light"], ["1.5", "Bold"], ["2.25", "Bolder"], ["3", "Strongest"]]],
+    ["baseMm", "Back thickness (mm)", { min: 1, max: 10, step: 0.5 }], ["detail", "Fine detail", [["0", "None"], ["0.3", "Light"], ["0.6", "Medium"], ["1", "Normal"], ["1.5", "Strong"], ["2", "Strongest"]]],
+    ["smooth", "Smoothing", [["0", "None"], ["1", "Light"], ["2", "Medium"], ["3", "Strong"]]], ["hangSlot", "Hang", [["true", "Keyhole for a nail"], ["false", "None"]]],
+  ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
     ...(painted ? [["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1 (plain)"]]]] : []),
+    ["plaque", "Lay flat", [["off", "No (standing figure)"], ["front", "Plaque: face up, flat back"], ["flip", "Plaque: other side up"]]],
     ["baseCutMm", "Flat base cut (mm)", { min: 0, max: 30, step: 0.5 }], ["rotateZ", "Turn (°)", { min: -180, max: 180, step: 15 }],
+    ["hangSlot", "Hang (plaques)", [["true", "Keyhole for a nail"], ["false", "None"]]],
   ],
 };
 /** A design's named measurements: the `name = 12  # what it is` lines Claude keeps at the top of its script. */
@@ -534,19 +556,10 @@ function scriptKnobs(script) {
 }
 function showAdjust(v, parts) {
   const design = !!v.hasScript, script = $("#script").value;
-  sculpted: () => [
-    ["widthMm", "Width (mm)", { min: 30, max: 250 }], ["depthMm", "Carving depth (mm)", { min: 1, max: 30, step: 0.5 }],
-    ["cliffs", "Soften drops", [["0", "Keep (deepest, sharp edges)"], ["0.3", "Light"], ["0.6", "Medium (rounded)"], ["1", "Strong"], ["1.5", "Strongest (flattest)"]]],
-    ["pop", "Pop", [["0", "None (as estimated)"], ["0.75", "Light"], ["1.5", "Bold"], ["2.25", "Bolder"], ["3", "Strongest"]]],
-    ["baseMm", "Back thickness (mm)", { min: 1, max: 10, step: 0.5 }], ["detail", "Fine detail", [["0", "None"], ["0.3", "Light"], ["0.6", "Medium"], ["1", "Normal"], ["1.5", "Strong"], ["2", "Strongest"]]],
-    ["smooth", "Smoothing", [["0", "None"], ["1", "Light"], ["2", "Medium"], ["3", "Strong"]]], ["hangSlot", "Hang", [["true", "Keyhole for a nail"], ["false", "None"]]],
-  ],
   const fields = design ? scriptKnobs(script) : ADJUST[v.params?.type === "sculpted" ? "sculpted" : v.mode]?.(parts.some((p) => p.paint)) || [];
   $("#adjust").hidden = !fields.length;
   $("#adjustFields").replaceChildren(...fields.map(([key, label, opts, value]) => {
-    ["plaque", "Lay flat", [["off", "No (standing figure)"], ["front", "Plaque: face up, flat back"], ["flip", "Plaque: other side up"]]],
     if (key === "magnet") {
-    ["hangSlot", "Hang (plaques)", [["true", "Keyhole for a nail"], ["false", "None"]]],
       // One menu for both pocket numbers: none, the user's magnets, or the size this model has now.
       const m = mine(), dia = +(v.params?.magnetDia || 0), depth = +(v.params?.magnetDepth || 0);
       const choices = [["0:0", "None"], [`${m.dia}:${+(m.thick + 0.2).toFixed(1)}`, `My magnets (${m.dia} × ${m.thick} mm)`]];
@@ -560,6 +573,8 @@ function showAdjust(v, parts) {
     if (key === "magnetCount") { opts = [1, 2, 3, 4, 6].map((n) => [String(n), String(n)]); value = v.params?.magnetCount || 1; }
     if (key === "style" && v.params?.style !== "custom") opts = opts.filter(([o]) => o !== "custom");
     if (key === "faceDown") value = String(!!v.params?.faceDown);
+    if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
+    if (key === "plaque") value = v.params?.plaque || "off";
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -573,8 +588,6 @@ function showAdjust(v, parts) {
     const min = +(0.4 - (v.params.colorMm || 1)).toFixed(1);
     $("#adjustFields").append(el("p", { className: "muted heightsHead", textContent: `Color heights (mm): + stands up, - sinks in (down to ${min} with this color layer)` }),
       ...heights.map(([c, h]) => {
-    if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
-    if (key === "plaque") value = v.params?.plaque || "off";
         const input = el("input", { type: "number", step: 0.2, min, max: 10, value: String(h) });
         input.dataset.key = "height"; input.dataset.color = c; input.dataset.was = input.value;
         return el("label", {}, el("span", { className: "lab" }, el("span", { className: "dot", style: `background:${c}` }), ` ${c}`), input);
@@ -995,6 +1008,11 @@ const INFO = {
     list("Together: all pieces print at once and the printer changes color as it goes. One print, but slower and more purge waste. Pieces that don't all fit one plate (a big frame with its back and stand) are packed onto as few plates as it takes, turned if that fits better", "One plate per color: pieces of the same color print together on their own plate, with no color changes at all. Several short prints, usually less time and filament in total"),
     H("p", "Check print time shows Bambu Studio's own numbers for whichever you pick. The default is in Settings."),
   ]],
+  nozzle: ["0.4 or 0.2 mm nozzle", () => [
+    H("p", "Pick the nozzle that is on the printer. The project then uses Bambu Studio's own settings for it, and the printer refuses a mismatch, so swap the nozzle (and set it on the printer) first."),
+    list("0.4 mm: the standard. 0.2 mm layers; strong, and fast enough for big pieces like belt plates and plaques", "0.2 mm: fine detail. 0.1 mm layers and thinner lines, so small lettering, faces and logos come out much sharper. About 3–4 times slower, so best for small pieces"),
+    H("p", "Each model keeps its own choice. New models use the default in Settings."),
+  ]],
   magnet: ["Magnet pockets", () => {
     const m = mine();
     return [H("p", `Round pockets in the back, for any shape (a disc, a rectangle, an outline like a state). They sit in a tidy row, grid or ring when one fits, and are spaced so the gap to the edge matches the gap between them, clear of any hang hole: 3 mm of plastic around each when there is room, never under 1.5 mm. 2 or more keep a bigger piece from turning. For your magnets (${m.dia} × ${m.thick} mm) it's ${(m.dia + 0.3).toFixed(1)} mm wide and ${(m.thick + 0.2).toFixed(1)} mm deep, so the magnet sits flush with room for a drop of glue. A pocket never goes through: the base is made thicker when needed so at least 1 mm of plastic covers the magnet.`),
@@ -1105,7 +1123,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
 });
 $("#resetDefaults").onclick = guard(async () => {
   if (!confirm("Put all form defaults back to the app's own? Your magnets, printer path and keys stay.")) return;
-  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 80, artStyle: "Traditional tattoo", artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false, engine: "draft", figHeight: 80, figColor: false, figColors: 3 };
+  const app = { model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together", artWidth: 80, artStyle: "Traditional tattoo", artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false, engine: "draft", figHeight: 80, figColor: false, figColors: 3, nozzle: "0.4" };
   await api("settings", "PUT", { defaults: app });
   await loadSettings(); applyDefaults(); fillSettings(); toast("Defaults reset");
 });

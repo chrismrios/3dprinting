@@ -162,6 +162,9 @@
         <div class="muted" id="layoutNote"></div>
         <div class="seg2"><button type="button" data-layout="together" title="All pieces on one plate, or as few plates as they fit on; the printer changes color as it goes">Together</button><button type="button" data-layout="plates" title="Pieces grouped by color, one plate each: no color changes">One plate per color</button><button type="button" class="info" data-info="layout" title="Which layout to pick"><span class="i">info</span></button></div>
       </div>
+      <div id="nozzleBox"><div class="muted">Nozzle</div>
+        <div class="seg2"><button type="button" data-nozzle="0.4" title="Standard nozzle: 0.2 mm layers">0.4 mm</button><button type="button" data-nozzle="0.2" title="Fine detail nozzle: 0.1 mm layers, sharper small lettering, about 3–4 times slower">0.2 mm</button><button type="button" class="info" data-info="nozzle" title="Which nozzle to pick"><span class="i">info</span></button></div>
+      </div>
       <p id="printInfo" class="muted">Print time, color changes and filament come from Bambu Studio's own slicer.</p>
       <div class="grid2"><button id="sliceBtn" title="Slice in Bambu Studio on this PC for time and filament"><span class="i">timer</span> <span id="sliceText">Check print time</span></button><button id="sendBtn2" title="Opens the sliced file in Bambu Connect on this PC; pick the printer and press Send there"><span class="i">send</span> Send to printer</button></div>
       <button id="openBtn" class="primary wide" title="Open the project in Bambu Studio to slice and print"><span class="i">open_in_new</span> Open in Bambu Studio</button>
@@ -268,6 +271,7 @@
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">print</span> Printer and slicer</div>
+      <label>Nozzle on the printer<select data-def="nozzle" title="New models print with this nozzle; each model can switch in its Print card"><option value="0.4">0.4 mm (standard)</option><option value="0.2">0.2 mm (fine detail)</option></select></label>
       <label>Bambu Studio path<input id="bambuPath" title="Used to slice for print times and to send to the printer"></label>
       <p class="muted" id="connectState"></p>
     </div>

@@ -29,9 +29,14 @@ function meshXml({ positions: P, triangles: T, paint, slot }) {
   return `<mesh><vertices>${v.join("")}</vertices><triangles>${t.join("")}</triangles></mesh>`;
 }
 
-function projectSettings(colors, supports, towers = [[15, 140]]) {
+/** The P2S nozzles the app makes projects for: Bambu Studio's own profiles for each (scripts/make-templates.mjs). */
+export const NOZZLES = ["0.4", "0.2"];
+
+function projectSettings(colors, supports, towers = [[15, 140]], nozzle = "0.4") {
   const n = colors.length;
-  const settings = JSON.parse(readFileSync(new URL(`../templates/p2s-${n}.json`, import.meta.url), "utf8"));
+  if (!NOZZLES.includes(nozzle)) throw new Error(`no settings for a ${nozzle} mm nozzle`);
+  const file = nozzle === "0.4" ? `p2s-${n}` : `p2s-${nozzle}-${n}`;
+  const settings = JSON.parse(readFileSync(new URL(`../templates/${file}.json`, import.meta.url), "utf8"));
   return JSON.stringify({
     ...settings,
     filament_colour: colors,
@@ -225,7 +230,7 @@ function towerSpot(lo, hi) {
   return TOWER_SPOTS.reduce((best, s) => (overlap(s) < overlap(best) ? s : best));
 }
 
-export function write3MF(parts, name = "model", { platePerPiece = false } = {}) {
+export function write3MF(parts, name = "model", { platePerPiece = false, nozzle = "0.4" } = {}) {
   const { groups, size, box } = pieces(parts);
   const { plates, place } = placements(parts, groups, box, platePerPiece);
   // A part's footprint where it ends up: turned a quarter ((x, y) to (-y, x)) or not, then shifted.
@@ -278,6 +283,6 @@ ${ks.map((k) => `<model_instance>
     "_rels/.rels": strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     "3D/3dmodel.model": strToU8(model),
     "Metadata/model_settings.config": strToU8(settings),
-    "Metadata/project_settings.config": strToU8(projectSettings(colors, parts.some((p) => p.supports), towers)),
+    "Metadata/project_settings.config": strToU8(projectSettings(colors, parts.some((p) => p.supports), towers, nozzle)),
   }));
 }

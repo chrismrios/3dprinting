@@ -122,6 +122,21 @@ test("STL round-trips and 3MF assigns AMS slots", async () => {
   assert.equal(checkPrintability(parts).length > 0, true);
 });
 
+test("3MF carries the chosen nozzle's printer, print and filament settings", async () => {
+  const { parts } = await runScript(SIGN);
+  const settings = (nozzle) => JSON.parse(strFromU8(unzipSync(write3MF(parts, "sign", nozzle && { nozzle }))["Metadata/project_settings.config"]));
+  const std = settings(), fine = settings("0.2");
+  assert.deepEqual(std.nozzle_diameter, ["0.4"]);
+  assert.equal(std.printer_settings_id, "Bambu Lab P2S 0.4 nozzle");
+  assert.deepEqual(fine.nozzle_diameter, ["0.2"]);
+  assert.equal(fine.printer_settings_id, "Bambu Lab P2S 0.2 nozzle");
+  assert.equal(fine.layer_height, "0.1");
+  assert.equal(fine.filament_settings_id.length, 2);
+  assert.match(fine.filament_settings_id[0], /0\.2 nozzle/);
+  assert.deepEqual(fine.filament_colour, ["#000000", "#FFFFFF"]);
+  assert.throws(() => write3MF(parts, "sign", { nozzle: "0.6" }), /0\.6 mm nozzle/);
+});
+
 test("reply parsing takes the last script block", () => {
   assert.equal(extractScript("x\n```sculta\na = box(1,1,1)\n```"), "a = box(1,1,1)");
   assert.equal(extractScript("APPROVED"), null);

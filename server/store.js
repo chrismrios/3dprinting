@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { writeSTL } from "./mesh.js";
-import { write3MF, pieces } from "./threemf.js";
+import { write3MF, pieces, NOZZLES } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
 const PROJECTS = join(DATA, "projects");
@@ -101,7 +101,7 @@ export function publicSettings() {
 export const DEFAULTS = {
   model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together",
   artWidth: 80, artStyle: "Traditional tattoo", artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false,
-  engine: "draft", figHeight: 80, figColor: false, figColors: 3,
+  engine: "draft", figHeight: 80, figColor: false, figColors: 3, nozzle: "0.4",
 };
 const DEFAULT_CHECK = {
   model: (v) => ["opus", "sonnet"].includes(v), reviews: (v) => Number.isInteger(v) && v >= 0 && v <= 4,
@@ -109,7 +109,7 @@ const DEFAULT_CHECK = {
   artWidth: (v) => v >= 15 && v <= 250, artStyle: (v) => typeof v === "string" && v.length <= 40, artShape: (v) => ["outline", "circle", "rounded", "rect"].includes(v), artColors: (v) => Number.isInteger(v) && v >= 1 && v <= 4,
   artMagnet: (v) => typeof v === "boolean", artMagnetCount: (v) => [1, 2, 3, 4, 6].includes(v), artTop: (v) => ["flat", "auto", "raised"].includes(v), artFaceDown: (v) => typeof v === "boolean", artHang: (v) => ["none", "tab", "inside"].includes(v), artHole: (v) => v >= 1 && v <= 15,
   engine: (v) => typeof v === "string" && /^[a-z]+$/.test(v), figHeight: (v) => v >= 10 && v <= 250, figColor: (v) => typeof v === "boolean",
-  figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4,
+  figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4, nozzle: (v) => NOZZLES.includes(v),
 };
 /** Saved defaults over the app's own, dropping any value no longer allowed (an older hang hole of 0, say). */
 const cleanDefaults = (saved = {}) => ({ ...DEFAULTS, ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => DEFAULT_CHECK[k]?.(v))) });
@@ -208,10 +208,12 @@ export function bulkProjects(ids, action) {
 export const deleteProject = (id) => rmSync(dir(id), { recursive: true, force: true });
 
 /** Writes a version's files. data: { parts, png, script, images, source } */
-function writeFiles(d, name, data, layout) {
+/** The Bambu project for a version's parts, with its plates and the nozzle it prints with. */
+const project3MF = (parts, name, { layout, nozzle } = {}) => write3MF(parts, name, { platePerPiece: layout === "plates", nozzle: nozzle || "0.4" });
+function writeFiles(d, name, data, meta = {}) {
   writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts));
   writeFileSync(join(d, "model.stl"), writeSTL(data.parts));
-  writeFileSync(join(d, "model.3mf"), write3MF(data.parts, name, { platePerPiece: layout === "plates" }));
+  writeFileSync(join(d, "model.3mf"), project3MF(data.parts, name, meta));
   if (data.png) writeFileSync(join(d, "preview.png"), data.png);
   if (data.script) writeFileSync(join(d, "script.sculta"), data.script);
   if (data.images?.length) writeJson(join(d, "images.json"), data.images);
@@ -228,7 +230,9 @@ export function addVersion(id, meta, data) {
   const d = dir(id, n), part = d + ".part";
   rmSync(part, { recursive: true, force: true });
   mkdirSync(part, { recursive: true });
-  writeFiles(part, getProject(id).name, data);
+  // A new model prints with the nozzle the printer has now (Settings); each version can change it.
+  meta = { nozzle: publicSettings().defaults.nozzle, ...meta };
+  writeFiles(part, getProject(id).name, data, meta);
   const full = { ...meta, n, created: new Date().toISOString(), rating: 0, printResult: "untested", notes: "", undo: 0, ...describe(data) };
   writeJson(join(part, "meta.json"), full);
   renameSync(part, d);
@@ -254,21 +258,30 @@ export function replaceVersion(id, n, change, data) {
   rmSync(join(d, "thumb.png"), { force: true }); // the model changed: its list thumbnail is drawn again
   clearSlice(d); // and its print estimate is out of date
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
-  writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) }, meta.layout);
+  writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) }, meta);
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
+  writeJson(join(d, "meta.json"), full);
+  return full;
+}
+/** Rewrites a version's Bambu project after a print choice changes; the print estimate goes with it. */
+function rewrite3MF(id, n, change) {
+  const d = dir(id, n), meta = { ...readJson(join(d, "meta.json")), ...change };
+  const parts = JSON.parse(readFileSync(join(d, "mesh.json"), "utf8"));
+  writeFileSync(join(d, "model.3mf"), project3MF(parts, getProject(id).name, meta));
+  clearSlice(d);
+  const full = { ...meta, pieces: pieces(parts).groups.length };
   writeJson(join(d, "meta.json"), full);
   return full;
 }
 /** Pieces together on one plate, or each piece on its own plate (no color changes between pieces). */
 export function setLayout(id, n, layout) {
   if (!["together", "plates"].includes(layout)) throw new Error("unknown layout");
-  const d = dir(id, n), meta = readJson(join(d, "meta.json"));
-  const parts = JSON.parse(readFileSync(join(d, "mesh.json"), "utf8"));
-  writeFileSync(join(d, "model.3mf"), write3MF(parts, getProject(id).name, { platePerPiece: layout === "plates" }));
-  clearSlice(d); // the print estimate changes with the plates
-  const full = { ...meta, layout, pieces: pieces(parts).groups.length };
-  writeJson(join(d, "meta.json"), full);
-  return full;
+  return rewrite3MF(id, n, { layout });
+}
+/** The nozzle on the printer (mm): the project's printer, print and filament settings come from Bambu's profiles for it. */
+export function setNozzle(id, n, nozzle) {
+  if (!NOZZLES.includes(nozzle)) throw new Error(`nozzle: ${NOZZLES.join(" or ")} mm`);
+  return rewrite3MF(id, n, { nozzle });
 }
 export function undoVersion(id, n) {
   const d = dir(id, n), meta = readJson(join(d, "meta.json"));
