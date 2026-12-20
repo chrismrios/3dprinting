@@ -2,7 +2,7 @@
 // The choices are remembered on each device.
 
 export const VIEW_OPTIONS = {
-  kind: [["", "All types"], ["design", "Designs"], ["art", "Raised art"], ["sculpt", "Figures"], ["archived", "Archived"]],
+  kind: [["", "All types"], ["design", "Designs"], ["art", "Raised art"], ["sculpt", "Figures"], ["belt", "Belts"], ["archived", "Archived"]],
   sort: [["new", "Newest"], ["rating", "Top rated"], ["cost", "Cost"], ["name", "Name"], ["old", "Oldest"]],
 };
 

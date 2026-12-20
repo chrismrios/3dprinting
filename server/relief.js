@@ -3,6 +3,7 @@ import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors
 import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
+import { keyPocket, KEY_BASE } from "./belt.js";
 
 const MIN_FEATURE_MM = 0.35; // narrower than this will not print with a 0.4 mm nozzle
 const MAX_SIDE = 1200;
@@ -216,6 +217,7 @@ export const RELIEF_PARAMS = {
   magnetDepth: "magnet pocket depth in mm",
   magnetCount: "how many magnet pockets, 1-6, spread evenly (2 or more hold larger pieces straight)",
   colors: "maximum colors, 1-4",
+  beltKey: "true to cut a Belt maker key pocket in the back, centred, so the piece sits centred and straight on a belt plate's key",
   removeBackground: "true to cut away the plain background around the artwork",
 };
 const BACKINGS = ["outline", "circle", "rounded", "rect"];
@@ -241,6 +243,7 @@ export function reliefParams(opts = {}) {
     magnetCount: Math.round(clamp(opts.magnetCount, 1, 6, 1)),
     colors: Math.round(clamp(opts.colors, 1, MAX_FILAMENTS, MAX_FILAMENTS)),
     removeBackground: opts.removeBackground ?? opts.removeWhite ?? true,
+    beltKey: opts.beltKey === true || opts.beltKey === "true",
   };
 }
 
@@ -249,9 +252,15 @@ export function buildRelief(image, input) {
   const { width: W0, height: H0 } = image;
   const rgba = Buffer.from(image.rgba, "base64");
   if (!(W0 > 1 && H0 > 1 && W0 <= MAX_SIDE && H0 <= MAX_SIDE) || rgba.length !== W0 * H0 * 4) throw new Error(`bad image data (max ${MAX_SIDE} × ${MAX_SIDE})`);
-  const { widthMm, colorMm, magnetDia, magnetDepth, backing, marginMm, holeDia, hang, holeX } = opts;
-  let baseMm = opts.baseMm;
+  const { widthMm, colorMm, backing, marginMm, holeDia, hang, holeX } = opts;
+  let { baseMm, magnetDia, magnetDepth } = opts;
   const notes = [];
+  // A belt art piece: the key pocket takes the middle of the back, so no magnets, and the back is thick enough.
+  if (opts.beltKey) {
+    if (magnetDia > 0) notes.push({ level: "warn", text: "No magnet pockets: the belt key pocket takes the back" });
+    magnetDia = 0;
+    if (baseMm < KEY_BASE) { notes.push({ level: "ok", text: `Base made ${KEY_BASE} mm thick (was ${baseMm}) so 1 mm of plastic covers the belt key pocket` }); baseMm = KEY_BASE; }
+  }
 
   // Background and crop: the object's width is what the user asked for, not the image's.
   const bg = findBackground(rgba, W0, H0, opts.removeBackground, notes);
@@ -360,6 +369,14 @@ export function buildRelief(image, input) {
       // Where the hang hole is once seated, for the viewer's drag handle (cells → mm, y up as in traceBorders).
       const pre = bounds(parts);
       seat(parts);
+      if (opts.beltKey) {
+        // Centred on the piece (seat put its middle at 0, 0); wide side down, as the plate's key.
+        const k = keyPocket(parts[0]);
+        parts[0] = k.mesh;
+        notes.push(k.inside
+          ? { level: "ok", text: `Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it` }
+          : { level: "warn", text: "The belt key pocket runs off the piece or into a gap: give it a backing shape or make it bigger" });
+      }
       let holeAt = hole && [+(hole.cx * cell - (pre.min[0] + pre.max[0]) / 2).toFixed(2), +((h - hole.cy) * cell - (pre.min[1] + pre.max[1]) / 2).toFixed(2), +(pre.max[2] - pre.min[2]).toFixed(2)];
       if (faceDown) {
         // Turned over about the Y axis (a rotation, so the art reads the right way round from below): x → -x, z → top - z.

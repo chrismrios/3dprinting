@@ -169,7 +169,7 @@ export function getProject(id) {
     .sort((a, b) => a.n - b.n);
   return { kind: versions[0] ? kindOf(versions[0].mode) : "design", ...project, versions };
 }
-export const kindOf = (mode) => (mode === "relief" ? "art" : ["sculpt", "meshy"].includes(mode) ? "sculpt" : "design");
+export const kindOf = (mode) => (mode === "relief" ? "art" : ["sculpt", "meshy"].includes(mode) ? "sculpt" : mode === "belt" ? "belt" : "design");
 
 export function listProjects() {
   if (!existsSync(PROJECTS)) return [];

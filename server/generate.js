@@ -9,6 +9,7 @@ import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
 import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet, tripoViews, photoPaints } from "./sculpt.js";
 import * as store from "./store.js";
+import { buildBelt, beltParams, BELT_PARAMS } from "./belt.js";
 import { buildSculpted, estimateDepth, sculptedParams, SCULPTED_PARAMS } from "./sculpted.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
@@ -196,6 +197,22 @@ async function sculpted(job, image, emit, signal) {
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 
+/** Belt maker: plates, hinges and art keys from its settings. Instant and free. */
+async function belt(job, emit, signal) {
+  let params = beltParams(job.belt), summary = "";
+  if (job.prompt?.trim()) {
+    emit({ type: "status", text: "Claude is choosing the settings…" });
+    const r = await askSettings({ what: BELT_WHAT, schema: BELT_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
+    if (r.changes) params = beltParams({ ...params, ...r.changes });
+    summary = r.text;
+  }
+  emit({ type: "status", text: "Building the belt…" });
+  const built = buildBelt(params);
+  const v = save(job, { ...built, summary: summary || built.summary }, "belt");
+  emit({ type: "done", projectId: v.projectId, n: v.n });
+}
+const BELT_WHAT = "a championship belt of flat plates joined by filament-pin hinges, with keys for glued-on art pieces";
+
 /** List-price estimate of a past run from what its version recorded. */
 export function spendEstimate(engine, photos, color) {
   const views = ENGINES[engine]?.multi === "views" ? Math.min(3, Math.max(0, photos - 1)) : 0;
@@ -252,8 +269,16 @@ async function sculpt(job, emit, signal) {
 async function tune(job, emit) {
   const { projectId, n } = job;
   const { meta, images } = store.versionData(projectId, n);
+  if (meta.mode === "belt") {
+    const changes = Object.fromEntries(Object.entries(job.changes || {}).filter(([k]) => k in BELT_PARAMS));
+    if (!Object.keys(changes).length) throw new Error("nothing to change");
+    emit({ type: "status", text: "Rebuilding…" });
+    const built = buildBelt({ ...meta.params, ...changes });
+    store.replaceVersion(projectId, n, { summary: built.summary, checks: built.checks }, { parts: built.parts, params: built.params });
+    return emit({ type: "done", projectId, n: +n, changed: true });
+  }
   const art = meta.mode === "relief";
-  if (!art && meta.mode !== "sculpt") throw new Error("only raised art and figures have quick settings");
+  if (!art && meta.mode !== "sculpt") throw new Error("only raised art, figures and belts have quick settings");
   const src = store.source(projectId, n);
   if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
   const carved = art && meta.params?.type === "sculpted";
@@ -277,7 +302,15 @@ async function chat(job, emit, signal) {
   store.addChat(projectId, { role: "user", text: message, n: +n, pictures: attached.length });
   let reply, result = null;
 
-  if (meta.mode === "relief" || meta.mode === "sculpt") {
+  if (meta.mode === "belt") {
+    const r = await askSettings({ what: BELT_WHAT, schema: BELT_PARAMS, current: meta.params || {}, request: message, chatLog, images: [...images, ...attached], model: job.model, emit, signal });
+    reply = r.text;
+    if (r.changes && Object.keys(r.changes).length) {
+      emit({ type: "status", text: "Rebuilding…" });
+      const built = buildBelt({ ...meta.params, ...r.changes });
+      result = { ...built };
+    }
+  } else if (meta.mode === "relief" || meta.mode === "sculpt") {
     const art = meta.mode === "relief", carved = art && meta.params?.type === "sculpted";
     const r = await askSettings({
       what: carved ? "a one-color sculpted relief plaque carved from a picture" : art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
@@ -334,6 +367,7 @@ export async function generate(job, emit, signal) {
   if (job.mode === "chat") return chat(job, emit, signal);
   if (job.mode === "tune") return tune(job, emit);
   if (job.mode === "relief") return relief(job, emit, signal);
+  if (job.mode === "belt") return belt(job, emit, signal);
   if (job.mode === "sculpt") return sculpt(job, emit, signal);
   if (job.mode === "script") {
     if (!job.script?.trim()) throw new Error("the script is empty");

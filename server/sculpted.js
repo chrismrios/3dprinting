@@ -8,6 +8,7 @@ import { findBackground } from "./relief.js";
 import { checkPrintability, seat } from "./mesh.js";
 import { assignFilaments } from "./colors.js";
 import { MeshoptSimplifier } from "meshoptimizer";
+import { keyPocket, KEY_BASE } from "./belt.js";
 
 await MeshoptSimplifier.ready;
 
@@ -22,7 +23,8 @@ export function sculptedParams(o = {}, fromMap = false) {
     type: "sculpted",
     widthMm: clamp(o.widthMm, 30, 250, 150),
     depthMm: clamp(o.depthMm, 1, 30, 16), // the carving, nearest point above the deepest
-    baseMm: clamp(o.baseMm, 1, 10, 4), // flat back under the deepest point
+    // Flat back under the deepest point; a belt art piece needs room for its key pocket.
+    baseMm: Math.max(clamp(o.baseMm, 1, 10, 4), o.beltKey === true || o.beltKey === "true" ? KEY_BASE : 0),
     pop: clamp(o.pop, 0, 3, fromMap ? 0.6 : 1.5), // how much each form stands out from its surroundings (bas-relief style)
     detail: clamp(o.detail, 0, 2, fromMap ? 0.3 : 1), // fine detail from the shading: 0 none, 1 normal, 2 strong
     smooth: clamp(o.smooth, 0, 3, fromMap ? 3 : 2),
@@ -30,6 +32,7 @@ export function sculptedParams(o = {}, fromMap = false) {
     removeBackground: o.removeBackground !== false && o.removeBackground !== "false",
     hangSlot: o.hangSlot !== false && o.hangSlot !== "false",
     invert: o.invert === true || o.invert === "true",
+    beltKey: o.beltKey === true || o.beltKey === "true",
   };
 }
 
@@ -44,6 +47,7 @@ export const SCULPTED_PARAMS = {
   hangSlot: "true for a keyhole slot on the back near the top, to hang it on a nail or screw like a picture frame",
   invert: "true if the carving came out inside out (near parts sunk)",
   removeBackground: "true to cut away the plain dark background around the plaque",
+  beltKey: "true to cut a Belt maker key pocket in the back, centred, so the piece sits centred and straight on a belt plate's key (no keyhole then)",
 };
 
 let model = null;
@@ -403,9 +407,16 @@ export function buildSculpted(image, depthMap, input) {
   let parts = [thin({ name: "plaque", color: "#eeeae2", positions, triangles }, opts.widthMm)];
 
   // Keyhole on the back, near the top, for a nail or screw: where the plaque is thick enough to hold it.
-  if (opts.hangSlot) parts = keyhole(parts, Z, mask, gw, gh, cell, notes);
+  if (opts.hangSlot && !opts.beltKey) parts = keyhole(parts, Z, mask, gw, gh, cell, notes);
   assignFilaments(parts);
   seat(parts);
+  if (opts.beltKey) {
+    const k = keyPocket(parts[0]);
+    parts[0] = k.mesh;
+    notes.push(k.inside
+      ? { level: "ok", text: "Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it" }
+      : { level: "warn", text: "The belt key pocket runs off the piece or into a gap: make it bigger" });
+  }
   notes.push({ level: "ok", text: `Carved ${opts.depthMm} mm deep on a ${opts.baseMm} mm back, ${cell.toFixed(2)} mm detail. One color: print it in matte white or black` });
   return { parts, params: opts, checks: [...checkPrintability(parts), ...notes] };
 }

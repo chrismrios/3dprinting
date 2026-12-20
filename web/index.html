@@ -28,12 +28,13 @@
       <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="redoCancel" class="ghost" hidden title="Back to editing, nothing changed"><span class="i">close</span> Cancel</button><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
       <div id="editNote" class="editNote" hidden><span class="i">edit</span><span>Editing <b id="editName"></b> <span class="muted">· Undo goes back</span></span></div>
 
-      <div id="kinds" class="seg3">
+      <div id="kinds" class="seg4">
         <button type="button" data-kind="design" class="kind on" title="Claude designs it in CAD from your words"><span class="i">architecture</span><b>Design</b></button>
         <button type="button" data-kind="art" class="kind" title="A picture becomes raised color art"><span class="i">palette</span><b>Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind" title="An image-to-3D AI sculpts a figure from photos"><span class="i">toys</span><b>Figure</b></button>
+        <button type="button" data-kind="belt" class="kind" title="A championship belt of hinged plates, with keys for your art pieces"><span class="i">extension</span><b>Belt</b></button>
       </div>
-      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
+      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span><span data-for="belt">Hinged plates on filament pins; art pieces glue on.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
 
       <label>Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
@@ -53,12 +54,12 @@
           <select id="bColors" title="The most colors Claude may use. It uses fewer when the object doesn't need them"><option value="">Up to 4 (as needed)</option><option value="3">Up to 3</option><option value="2">Up to 2</option><option value="1">1 color</option></select></label>
       </div>
 
-      <div class="fieldHead"><span><span data-for="design">Pictures <span class="muted">(optional, up to 4)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different sides help)</span></span></span></div>
-      <label id="drop" class="drop" title="Drop pictures here, or click to choose">
+      <div class="fieldHead" data-for="design art sculpt"><span><span data-for="design">Pictures <span class="muted">(optional, up to 4)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different sides help)</span></span></span></div>
+      <label id="drop" class="drop" data-for="design art sculpt" title="Drop pictures here, or click to choose">
         <span class="i">upload</span><span>Drop pictures here or <u>choose</u></span>
         <input id="pics" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       </label>
-      <div id="picList"></div>
+      <div id="picList" data-for="design art sculpt"></div>
 
       <div data-for="design" class="group">
         <label><span class="lab">Claude model <button type="button" class="info" data-info="models" title="What each Claude model is good at"><span class="i">info</span></button></span>
@@ -87,6 +88,7 @@
             <label>Color layer (mm)<input id="colorMm" type="number" value="1" step="0.2" min="0.2" title="The colored layer on top of the base"></label></div>
           <p class="muted" id="thickNote"></p>
           <label class="check"><input id="removeBackground" type="checkbox" checked> Cut away the plain background</label>
+          <label class="check" title="A pocket in the back, centred, that drops onto a Belt maker plate's key: the piece sits centred and the right way up, and can be bigger than the plate"><input id="beltKey" type="checkbox"> Belt key pocket (for a belt plate)</label>
           <label class="check" title="The picture prints against the bed: a smooth face (glossy on a smooth plate, textured on a textured plate). Needs a flat top"><input id="faceDown" type="checkbox"> Print face down (smooth picture face)</label>
         </details>
       </div>
@@ -106,6 +108,26 @@
           <label>Flat base cut (mm)<input id="baseCutMm" type="number" value="1" step="0.5" min="0" title="Slices this much off the bottom so it stands flat"></label>
           <label class="check" id="perPhotoBox"><input id="perPhoto" type="checkbox"> One try per photo, to compare (costs more)</label>
         </details>
+      </div>
+
+      <div data-for="belt" class="group">
+        <div class="grid2"><label>Length (mm)<input id="beltLength" type="number" value="700" min="250" max="1400" step="10" title="End to end, laid flat"></label>
+          <label>Plates each side<select id="beltSides" title="Hinged plates on each side of the center plate"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
+        <div class="grid2"><label>Center width (mm)<input id="beltCW" type="number" value="200" min="60" max="240" title="Up to 240 mm to fit the printer"></label>
+          <label>Center height (mm)<input id="beltCH" type="number" value="140" min="40" max="240" title="Top to bottom"></label></div>
+        <div class="grid2"><label>Center shape<select id="beltShape"><option value="classic">Classic (full oval)</option><option value="shield">Shield</option><option value="rounded">Rounded rectangle</option><option value="plain">Plain band</option></select></label>
+          <label><span class="lab">Hinges <button type="button" class="info" data-info="belt" title="How the belt goes together"><span class="i">info</span></button></span><select id="beltHinge" title="From your hinge test"><option value="snug">Snug (2.0 mm, holds its shape)</option><option value="loose">Looser (2.15 mm, drapes)</option></select></label></div>
+        <div class="grid2"><label>Art keys<select id="beltArt" title="A raised key in the middle of each plate; art pieces with a Belt key pocket drop onto it"><option value="all">Every plate</option><option value="center">Center plate only</option><option value="none">None</option></select></label>
+          <label>Plate color<input id="beltColor" type="color" value="#c9a227" title="The color the plates are shown and exported in"></label></div>
+        <details><summary>More options</summary>
+          <div class="grid2"><label>Height by the center (mm)<input id="beltSideH" type="number" value="80" min="30" max="200"></label>
+            <label>Height at the ends (mm)<input id="beltEndH" type="number" value="60" min="25" max="200"></label></div>
+          <div class="grid2"><label>Sweep (mm)<input id="beltSweep" type="number" value="20" min="0" max="80" title="How far the ends rise above the middle when it lies flat. 0 = straight"></label>
+            <label>Edge bulge (mm)<input id="beltScallop" type="number" value="3" min="0" max="12" step="0.5" title="Side plates' top and bottom edges bow out this much"></label></div>
+          <div class="grid2"><label>Thickness (mm)<input id="beltT" type="number" value="6" min="5" max="10" step="0.5" title="6 mm is what your hinge test used"></label>
+            <label>Strap width (mm)<input id="beltStrap" type="number" value="25" min="0" max="50" title="Slots in the two end plates for a strap; 0 = none"></label></div>
+        </details>
+        <p class="muted">Free and instant. Make each art piece as Raised art with <b>Belt key pocket</b> on (More options), at any size: it lands centred on its plate.</p>
       </div>
 
       <div class="genBar"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button>

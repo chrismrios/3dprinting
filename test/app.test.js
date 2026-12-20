@@ -783,3 +783,40 @@ stand = box(40, 120, 4, z0=0) | move(270, 0, 0) | color(0.1,0.1,0.1)`;
   const { parts } = await runScript(`a = box(50, 50, 5, z0=0) | color(1,0,0)\nb = box(50, 50, 5, z0=0) | move(70, 0, 0) | color(1,0,0)`);
   assert.match(strFromU8(unzipSync(write3MF(parts, "x"))["3D/3dmodel.model"]), /transform="1 0 0 0 1 0 0 0 1 [\d.]+ 128 0"[\s\S]*transform="1 0 0 0 1 0 0 0 1 [\d.]+ 128 0"/);
 });
+
+test("belt: watertight plates that fit the printer, hinges on both sides of each joint, pins listed; art pockets centred", async () => {
+  const { buildBelt, keyPocket } = await import("../server/belt.js");
+  const { isSolid } = await import("../server/solid.js");
+  const r = buildBelt({ lengthMm: 700, sidePlates: 3, centerWidth: 200, centerHeight: 140 });
+  assert.equal(r.parts.length, 7);
+  assert.deepEqual(r.parts.map((p) => p.name), ["left 3", "left 2", "left 1", "center plate", "right 1", "right 2", "right 3"]);
+  for (const p of r.parts) assert.ok(isSolid(p), `${p.name} is solid`);
+  assert.ok(r.checks.some((c) => /7 plates, printed on \d build plate/.test(c.text)), r.checks.map((c) => c.text).join("\n"));
+  assert.equal(r.pins.length, 6);
+  assert.ok(r.pins.every((l) => l > 40 && l < 80));
+  assert.equal(fails(r).length, 0);
+  // Every plate prints within the bed.
+  for (const p of r.parts) { const b = bounds([p]); assert.ok(b.max[0] - b.min[0] < 256 && b.max[1] - b.min[1] < 256, p.name); }
+  // A looser hinge is bigger holes, so a little less plastic.
+  const loose = buildBelt({ hinge: "loose" });
+  assert.ok(volume(loose.parts[3]) < volume(r.parts[3]));
+  // Too big a center plate for the length is refused.
+  assert.throws(() => buildBelt({ lengthMm: 260, sidePlates: 4, centerWidth: 240 }), /too little room/);
+
+  // The art piece's pocket: inside a big enough piece, not a small one.
+  const w = 160, h = 120, rgba = Buffer.alloc(w * h * 4, 255);
+  for (let i = 0; i < w * h; i++) if (Math.hypot((i % w) - 80, Math.floor(i / w) - 60) < 50) rgba.set([200, 30, 30, 255], i * 4);
+  const art = buildRelief({ width: w, height: h, rgba: rgba.toString("base64") }, { widthMm: 80, backing: "rounded", beltKey: true, magnetDia: 6 });
+  assert.ok(art.checks.some((c) => /Belt key pocket in the back, centred/.test(c.text)));
+  assert.ok(art.checks.some((c) => /No magnet pockets/.test(c.text)));
+  assert.ok(art.parts.every((p) => isSolid(p)));
+  assert.ok(bounds(art.parts).max[2] >= 3.9);
+  // The same piece at the same thickness without the pocket: the difference is the pocket, about 340 mm² × 2.9 mm.
+  const plain = buildRelief({ width: w, height: h, rgba: rgba.toString("base64") }, { widthMm: 80, backing: "rounded", baseMm: 3.9 });
+  const pocket = volume(plain.parts[0]) - volume(art.parts[0]);
+  assert.ok(pocket > 850 && pocket < 1100, `pocket ${pocket}`);
+  const box = { positions: [-20, -20, 0, 20, -20, 0, 20, 20, 0, -20, 20, 0, -20, -20, 5, 20, -20, 5, 20, 20, 5, -20, 20, 5],
+    triangles: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7] };
+  assert.equal(keyPocket(box).inside, true);
+  assert.equal(keyPocket(box, 15, 0).inside, false);
+});

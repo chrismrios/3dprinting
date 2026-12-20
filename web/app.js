@@ -8,8 +8,8 @@ const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const viewer = createViewer($("#viewer"));
 const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], picsByKind: {}, chatPics: [] };
-const KIND_ICON = { design: "architecture", art: "palette", sculpt: "toys" };
-const KIND_NAME = { design: "Design", art: "Raised art", sculpt: "Figure" };
+const KIND_ICON = { design: "architecture", art: "palette", sculpt: "toys", belt: "extension" };
+const KIND_NAME = { design: "Design", art: "Raised art", sculpt: "Figure", belt: "Belt" };
 const icon = (name, cls = "") => el("span", { className: `i ${cls}`.trim(), textContent: name });
 const CHAT_HINT = {
   design: "Make the lip 2 mm taller and add a 6 mm notch for the cable… or ask a question",
@@ -61,7 +61,7 @@ function showPics(list, box) {
     el("button", { type: "button", textContent: "×", title: "Remove", onclick: () => { list.splice(i, 1); showPics(list, box); } }))));
   if (box.id === "picList") updateEngine();
 }
-const MAX_PICS = { design: 4, art: 1, sculpt: 4 };
+const MAX_PICS = { design: 4, art: 1, sculpt: 4, belt: 0 };
 /** Pictures can be dropped on the form's drop box or on the chat box, as well as chosen. */
 const isPicture = (f) => /^image\/(png|jpeg|webp)$/.test(f.type);
 function dropTarget(zone, onFiles) {
@@ -85,6 +85,7 @@ const BOX = {
   design: { hint: "A stand for my Switch controller, or a box with a lid for SD cards. Rough is fine: ✨ fills in the details.", ai: "Improve prompt" },
   art: { hint: "e.g. our corgi Neville in a Santa hat, holly around him", ai: "Picture prompt for Gemini" },
   sculpt: { hint: "e.g. a cartoon corgi sitting, orange and white", ai: "Picture prompts for Gemini" },
+  belt: { hint: "", ai: "" },
 };
 const boxText = {};
 let undoText = null;
@@ -527,12 +528,14 @@ function showDims(parts) {
 
 // ---------- quick adjust ----------
 const SHAPES = [["outline", "Follow the artwork"], ["circle", "Circle"], ["rounded", "Rounded rectangle"], ["rect", "Rectangle"]];
+const BELT_KEY = [["false", "None"], ["true", "Pocket for a belt plate"]];
 const ADJUST = {
   relief: () => [
     ["widthMm", "Width (mm)", { min: 15, max: 250 }], ["backing", "Shape", SHAPES],
     ["style", "Top", [["flat", "Flat"], ["auto", "Key parts stand out"], ["raised", "Raised design"], ["custom", "Custom heights"]]], ["faceDown", "Print", [["false", "Face up"], ["true", "Face down"]]], ["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1"]]],
     ["magnet", "Magnet", null], ["magnetCount", "How many magnets", null], ["hangLoop", "Hang", null], ["holeDia", "Hole size (mm)", { min: 1, max: 15, step: 0.5 }], ["holeX", "Hole position (mm)", { min: -120, max: 120, step: 1 }],
     ["baseMm", "Base thickness (mm)", { min: 0.6, max: 10, step: 0.2 }], ["colorMm", "Color layer (mm)", { min: 0.2, max: 5, step: 0.2 }],
+    ["beltKey", "Belt key", BELT_KEY],
   ],
   sculpted: () => [
     ["widthMm", "Width (mm)", { min: 30, max: 250 }], ["depthMm", "Carving depth (mm)", { min: 1, max: 30, step: 0.5 }],
@@ -540,6 +543,16 @@ const ADJUST = {
     ["pop", "Pop", [["0", "None (as estimated)"], ["0.75", "Light"], ["1.5", "Bold"], ["2.25", "Bolder"], ["3", "Strongest"]]],
     ["baseMm", "Back thickness (mm)", { min: 1, max: 10, step: 0.5 }], ["detail", "Fine detail", [["0", "None"], ["0.3", "Light"], ["0.6", "Medium"], ["1", "Normal"], ["1.5", "Strong"], ["2", "Strongest"]]],
     ["smooth", "Smoothing", [["0", "None"], ["1", "Light"], ["2", "Medium"], ["3", "Strong"]]], ["hangSlot", "Hang", [["true", "Keyhole for a nail"], ["false", "None"]]],
+    ["beltKey", "Belt key", BELT_KEY],
+  ],
+  belt: () => [
+    ["lengthMm", "Length (mm)", { min: 250, max: 1400, step: 10 }], ["sidePlates", "Plates each side", [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [String(n), String(n)])],
+    ["centerWidth", "Center width (mm)", { min: 60, max: 240 }], ["centerHeight", "Center height (mm)", { min: 40, max: 240 }],
+    ["centerShape", "Center shape", [["classic", "Classic (full oval)"], ["shield", "Shield"], ["rounded", "Rounded rectangle"], ["plain", "Plain band"]]],
+    ["hinge", "Hinges", [["snug", "Snug (2.0 mm)"], ["loose", "Looser (2.15 mm)"]]], ["art", "Art keys", [["all", "Every plate"], ["center", "Center only"], ["none", "None"]]],
+    ["sideHeight", "Height by the center (mm)", { min: 30, max: 200 }], ["endHeight", "Height at the ends (mm)", { min: 25, max: 200 }],
+    ["sweep", "Sweep (mm)", { min: 0, max: 80 }], ["scallop", "Edge bulge (mm)", { min: 0, max: 12, step: 0.5 }],
+    ["thickness", "Thickness (mm)", { min: 5, max: 10, step: 0.5 }], ["strapMm", "Strap width (mm)", { min: 0, max: 50 }],
   ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
@@ -573,6 +586,7 @@ function showAdjust(v, parts) {
     if (key === "magnetCount") { opts = [1, 2, 3, 4, 6].map((n) => [String(n), String(n)]); value = v.params?.magnetCount || 1; }
     if (key === "style" && v.params?.style !== "custom") opts = opts.filter(([o]) => o !== "custom");
     if (key === "faceDown") value = String(!!v.params?.faceDown);
+    if (key === "beltKey") value = String(!!v.params?.beltKey);
     if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
     if (key === "plaque") value = v.params?.plaque || "off";
     const now = String(value ?? v.params?.[key] ?? "");
@@ -745,7 +759,13 @@ function loadIntoForm(project, v) {
     $('#style option[value="custom"]').hidden = p.style !== "custom"; state.formHeights = p.style === "custom" ? p.heights : null;
     setMagnet(+(p.magnetDia || 0), p.magnetDepth); set("#magnetCount", String(p.magnetCount || 1));
     set("#hang", p.holeDia > 0 ? p.hang || "inside" : "none"); if (p.holeDia > 0) set("#holeDia", p.holeDia); set("#holeX", p.holeX || 0);
+    $("#beltKey").checked = !!p.beltKey;
     showHang(); widthHint(); showThick();
+  }
+  if (project.kind === "belt") {
+    set("#beltLength", p.lengthMm); set("#beltSides", p.sidePlates); set("#beltCW", p.centerWidth); set("#beltCH", p.centerHeight);
+    set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#c9a227").toLowerCase());
+    set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
   }
   if (project.kind === "sculpt") {
     set("#heightMm", p.heightMm); set("#baseCutMm", p.baseCutMm);
@@ -783,12 +803,21 @@ async function formJob(asNew) {
       relief: {
         ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
-        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked, faceDown: $("#faceDown").checked,
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked, faceDown: $("#faceDown").checked, beltKey: $("#beltKey").checked,
         ...(v("#style") === "custom" && state.formHeights && { heights: state.formHeights }),
         holeDia: v("#hang") === "none" ? 0 : v("#holeDia"), hang: v("#hang") === "inside" ? "inside" : "tab", holeX: v("#holeX"),
       },
     });
     job.name ||= file ? niceName(file.name, `Raised art ${v("#widthMm")} mm`) : "";
+  }
+  if (kind === "belt") {
+    const v = (id) => +$(id).value;
+    Object.assign(job, { mode: "belt", belt: {
+      lengthMm: v("#beltLength"), sidePlates: v("#beltSides"), centerWidth: v("#beltCW"), centerHeight: v("#beltCH"), centerShape: $("#beltShape").value,
+      hinge: $("#beltHinge").value, art: $("#beltArt").value, color: $("#beltColor").value, sideHeight: v("#beltSideH"), endHeight: v("#beltEndH"),
+      sweep: v("#beltSweep"), scallop: v("#beltScallop"), thickness: v("#beltT"), strapMm: v("#beltStrap"),
+    } });
+    job.name ||= `Belt ${v("#beltLength")} mm`;
   }
   if (kind === "sculpt") {
     const engine = $("#engine").value;
@@ -969,7 +998,7 @@ $("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) s
 const H = (tag, text) => el(tag, { textContent: text });
 const list = (...items) => el("ul", {}, ...items.map((t) => H("li", t)));
 const INFO = {
-  kinds: ["The three types, and where colors come from", () => [
+  kinds: ["The four types, and where colors come from", () => [
     H("h3", "Design"),
     H("p", "Claude writes a CAD script from your words and pictures, and the app builds it into exact shapes: stands, holders, boxes, signs, ornaments, parts. Claude gives each part its color in the script, so the colors are part of the design."),
     list("Best for exact sizes, fits and anything functional", "Multi-piece designs and glue-together pieces work here only", "Change it with Edit: ask Claude, or change its Settings (free, no AI)"),
@@ -979,6 +1008,15 @@ const INFO = {
     H("h3", "Figure"),
     H("p", "An image-to-3D service on fal.ai sculpts the shape from your photos (paid, a few cents to $2). With “Color it” on, the service also returns the model's colors as a texture, and the app turns that texture into up to 4 solid filament colors painted onto the shape. With it off, the figure is one color."),
     list("Best for animals, characters, organic shapes", "Comes back as one solid piece: glue-together pieces aren't available for figures"),
+    H("h3", "Belt"),
+    H("p", "No AI: the app builds a championship belt from your measurements. Flat plates joined by hinges on 1.75 mm filament pins, with a key in each plate for an art piece you make as Raised art and glue on. One color; the art brings the color."),
+  ]],
+  belt: ["How the belt goes together", () => [
+    list("Plates print flat at 0.4 mm, spread over as few build plates as they fit on. No supports",
+      "Hinges: knuckles alternate between neighbouring plates. Snug (2.0 mm holes) turns well and holds its shape; Looser (2.15 mm) swings and drapes over a shoulder. Both came from your hinge test",
+      "Pins: cut 1.75 mm filament to the lengths in the checks, line up the knuckles and push each pin in from the belt's bottom edge. The top of every hole is closed, so pins can't drop out when it's worn or hung",
+      "Art: make each piece as Raised art (or Sculpted) with Belt key pocket on, at any size, even bigger than its plate. The pocket drops over the plate's key, centred and the right way up (the key is wider at the bottom). Glue it. Small detailed pieces print best with the 0.2 mm nozzle",
+      "Strap slots in the end plates take a strap to wear it or hang it"),
   ]],
   models: ["Claude models", () => [
     H("p", "Both run on your Claude plan through Claude Code on this PC, so there's no per-model charge. Both read up to 4 pictures."),

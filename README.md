@@ -14,12 +14,13 @@ Four tabs along the top: **Create** (the form, the 3D view and the open model), 
 magnets, printer and keys). The ⓘ buttons explain each choice: what the Claude models are good at, how the
 figure tiers compare, where colors come from.
 
-## Three ways to make a model
+## Four ways to make a model
 | Type | Good for | How it works | Cost |
 |---|---|---|---|
 | **Design** | stands, holders, boxes with lids, multi-piece kits | Claude writes CAD from your description and checks the render | Claude plan usage |
 | **Picture → raised art** | badges, magnets, keychains, coasters | traces a picture into raised color areas | free |
 | **Sculpted figure** | animals, characters | fal.ai turns 1–4 photos into a solid figure, colored to match them | $0.02–$2.00 per model |
+| **Belt** | a championship belt | hinged plates on 1.75 mm filament pins, built from your measurements, with keys for glued-on art | free |
 
 ## The workflow
 1. **Describe it** in the one box, and drop in pictures if you have them. Rough words are fine: press **✨ Improve prompt** to have Claude Haiku
@@ -85,6 +86,19 @@ actually print, at the nozzle's width, in each color: corners rounded, details t
 dropped. It opens on the picture's face (the top layer, or the first when printed face down); the slider steps
 through layers, scroll or pinch zooms. It uses the background slice, so it opens at once, and stays open while you
 adjust and rebuild. If lettering breaks up here, make the piece wider or the lettering bigger.
+
+## Belt maker
+Flat plates joined by hinges, laid out over as few build plates as they fit on. Set the length, the plates each side,
+the center plate's size and shape, the sweep (how far the ends rise when it lies flat) and the hinge fit: **Snug**
+(2.0 mm pin holes) or **Looser** (2.15 mm), both from a printed hinge test. Cut 1.75 mm filament to the pin lengths
+in the checks and push each pin in from the bottom edge; the top of every hole is closed. Each plate has a raised
+key, wider at the bottom; make the art as Raised art with **Belt key pocket** on, at any size, and it drops onto the
+key centred and the right way up. Strap slots in the end plates take a strap.
+
+## Nozzle
+Each model's Print card has a **0.4 / 0.2 mm** nozzle switch (default in Settings). The project then uses Bambu
+Studio's own P2S profiles for that nozzle; swap the nozzle on the printer to match. 0.2 mm is for small, detailed
+pieces such as belt art: sharper, about 3–4 times slower.
 
 ## Tips
 - **Color costs time.** Every color change purges filament, so a color figure can take hours longer than a
