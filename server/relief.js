@@ -3,7 +3,7 @@ import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors
 import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
-import { keyPocket, KEY_BASE } from "./beltkey.js";
+import { keyPocket, artBase, sideMagnets } from "./beltkey.js";
 
 // Narrower than this will not print: 0.35 mm with the 0.4 mm nozzle, 0.2 mm with the 0.2 mm nozzle.
 const MIN_FEATURE = { "0.4": 0.35, "0.2": 0.2 };
@@ -247,6 +247,9 @@ export function reliefParams(opts = {}) {
     removeBackground: opts.removeBackground ?? opts.removeWhite ?? true,
     beltKey: opts.beltKey === true || opts.beltKey === "true",
     nozzle: String(opts.nozzle) === "0.2" ? "0.2" : "0.4",
+    // A belt piece held by magnets: {dia, thick} of the user's magnets; sides false keeps to the one in the key.
+    beltMagnet: opts.beltMagnet && +opts.beltMagnet.dia > 0 && +opts.beltMagnet.thick > 0 ? { dia: +opts.beltMagnet.dia, thick: +opts.beltMagnet.thick } : null,
+    beltMagnetSides: opts.beltMagnetSides !== false,
   };
 }
 
@@ -262,7 +265,8 @@ export function buildRelief(image, input) {
   if (opts.beltKey) {
     if (magnetDia > 0) notes.push({ level: "warn", text: "No magnet pockets: the belt key pocket takes the back" });
     magnetDia = 0;
-    if (baseMm < KEY_BASE) { notes.push({ level: "ok", text: `Base made ${KEY_BASE} mm thick (was ${baseMm}) so 1 mm of plastic covers the belt key pocket` }); baseMm = KEY_BASE; }
+    const need = +artBase(opts.beltMagnet).toFixed(1);
+    if (baseMm < need) { notes.push({ level: "ok", text: `Base made ${need} mm thick (was ${baseMm}) so 1 mm of plastic covers the belt key pocket${opts.beltMagnet ? " and its magnet" : ""}` }); baseMm = need; }
   }
 
   // Background and crop: the object's width is what the user asked for, not the image's.
@@ -373,12 +377,16 @@ export function buildRelief(image, input) {
       // Where the hang hole is once seated, for the viewer's drag handle (cells → mm, y up as in traceBorders).
       const pre = bounds(parts);
       seat(parts);
+      let beltSides = false;
       if (opts.beltKey) {
         // Centred on the piece (seat put its middle at 0, 0); wide side down, as the plate's key.
-        const k = keyPocket(parts[0]);
+        // Magnets beside the key too when the piece is wide enough to hold them with plastic all round.
+        const m = opts.beltMagnet, side = !!m && opts.beltMagnetSides && pre.max[0] - pre.min[0] >= sideMagnets(m).minWidth;
+        const k = keyPocket(parts[0], 0, 0, m, side);
         parts[0] = k.mesh;
+        beltSides = side;
         notes.push(k.inside
-          ? { level: "ok", text: `Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it` }
+          ? { level: "ok", text: m ? `Belt key pocket in the back, centred, with ${side ? 3 : 1} magnet pocket${side ? "s" : ""} (${m.dia} × ${m.thick} mm): it pops off and back on` : `Belt key pocket in the back, centred: the piece drops onto a belt plate's key the right way up. Glue it` }
           : { level: "warn", text: "The belt key pocket runs off the piece or into a gap: give it a backing shape or make it bigger" });
       }
       let holeAt = hole && [+(hole.cx * cell - (pre.min[0] + pre.max[0]) / 2).toFixed(2), +((h - hole.cy) * cell - (pre.min[1] + pre.max[1]) / 2).toFixed(2), +(pre.max[2] - pre.min[2]).toFixed(2)];
@@ -389,7 +397,7 @@ export function buildRelief(image, input) {
         if (holeAt) holeAt = [-holeAt[0], holeAt[1], holeAt[2]];
         notes.push({ level: "ok", text: "Printed face down: the picture is on the bed for a smooth face (glossy on a smooth plate, textured on a textured one); the 3D view shows its back" });
       }
-      return { parts, params: { ...opts, heights, faceDown, ...(holeAt && { holeAt }) }, checks: [...checkPrintability(parts), ...notes] };
+      return { parts, params: { ...opts, heights, faceDown, ...(holeAt && { holeAt }), ...(opts.beltKey && { beltSides }) }, checks: [...checkPrintability(parts), ...notes] };
     }
   }
 }

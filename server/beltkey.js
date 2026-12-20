@@ -1,13 +1,12 @@
 // The Belt maker's art key: a raised rounded trapezoid on each plate, and the matching pocket in the back of an
 // art piece, so the piece lands centred and the right way up (wider at the bottom).
-import Module from "manifold-3d";
+import { wasm } from "./manifold.js";
 
-const wasm = await Module();
-wasm.setup();
 const { Manifold, Mesh } = wasm;
 
 // The art key: a rounded trapezoid, wider at the bottom, so an art piece only fits the right way up.
-export const KEY = { bottom: 24, top: 16, height: 16, depth: 2.5, round: 2, clear: 0.25, extra: 0.4 };
+// 1.5 mm tall is enough to centre the art and stop it turning, and keeps the art's back (and the belt) thin.
+export const KEY = { bottom: 24, top: 16, height: 16, depth: 1.5, round: 2, clear: 0.25, extra: 0.3 };
 
 /** The art key's outline, centred on the origin with its wide side down (-y). grow widens it all round. */
 export function keyOutline(grow = 0) {
@@ -30,22 +29,50 @@ const prism = (pts, h, z0 = 0) => Manifold.extrude([ccw(pts)], h).translate([0, 
 export const KEY_BASE = KEY.depth + KEY.extra + 1;
 
 /**
- * Cuts the Belt maker key pocket into the back (z = 0) of an art piece at (cx, cy), wide side down (-y), so the
- * piece drops onto a plate's key centred and the right way up. Returns the new mesh and whether all of the pocket
- * landed inside the piece (false when the piece is too small or has a hole in its middle).
+ * Magnets that let an art piece pop off and back on: one in the key (the plate's in the top of its key, the art's in
+ * the ceiling of its key pocket) and, when both are wide enough, one each side of the key. magnet: {dia, thick} mm.
  */
-export function keyPocket(part, cx = 0, cy = 0) {
+export const magnetPocket = ({ dia, thick }) => ({ r: dia / 2 + 0.15, depth: thick + 0.2 });
+/** How far each side magnet sits from the key's centre, and how wide a piece must be to hold the pair. */
+export function sideMagnets(magnet) {
+  const { r } = magnetPocket(magnet), x = KEY.bottom / 2 + 2 + r;
+  return { x, minWidth: 2 * (x + r + 2) };
+}
+/** The art's back must hold the key pocket, a magnet above it and 1 mm of plastic over that. */
+export const artBase = (magnet) => (magnet ? KEY.depth + KEY.extra + magnetPocket(magnet).depth + 1 : KEY_BASE);
+
+/**
+ * Cuts the Belt maker key pocket into the back (z = 0) of an art piece at (cx, cy), wide side down (-y), so the
+ * piece drops onto a plate's key centred and the right way up; with magnet, the magnet pockets too (side: the pair
+ * beside the key as well). Returns the new mesh and whether all of the pockets landed inside the piece (false when
+ * the piece is too small or has a hole in its middle).
+ */
+export function keyPocket(part, cx = 0, cy = 0, magnet = null, side = false) {
   const mesh = new Mesh({ numProp: 3, vertProperties: Float32Array.from(part.positions), triVerts: Uint32Array.from(part.triangles) });
   mesh.merge();
   const body = new Manifold(mesh), depth = KEY.depth + KEY.extra;
-  const cut = prism(keyOutline(KEY.clear), depth + 1, -1).translate([cx, cy, 0]);
-  const out = body.subtract(cut), removed = body.volume() - out.volume();
-  const g = out.getMesh(), positions = [];
-  for (let v = 0; v < g.vertProperties.length; v += g.numProp) positions.push(g.vertProperties[v], g.vertProperties[v + 1], g.vertProperties[v + 2]);
+  let cut = prism(keyOutline(KEY.clear), depth + 1, -1).translate([cx, cy, 0]);
   const ring = keyOutline(KEY.clear);
   let area = 0;
   for (let i = 0; i < ring.length; i++) { const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length]; area += (x1 * y2 - x2 * y1) / 2; }
-  const full = Math.abs(area) * depth;
+  let full = Math.abs(area) * depth;
+  if (magnet) {
+    const { r, depth: md } = magnetPocket(magnet), disc = Math.PI * r * r * md;
+    cut = cut.add(Manifold.cylinder(md + 0.01, r, r, 64).translate([cx, cy, depth - 0.01]));
+    full += disc;
+    if (side) for (const s of [-1, 1]) { cut = cut.add(Manifold.cylinder(md + 1, r, r, 64).translate([cx + s * sideMagnets(magnet).x, cy, -1])); full += disc; }
+  }
+  const out = body.subtract(cut), removed = body.volume() - out.volume();
+  const g = out.getMesh(), positions = [];
+  for (let v = 0; v < g.vertProperties.length; v += g.numProp) positions.push(g.vertProperties[v], g.vertProperties[v + 1], g.vertProperties[v + 2]);
   [body, cut, out].forEach((m) => m.delete());
   return { mesh: { ...part, positions, triangles: Array.from(g.triVerts) }, inside: removed > full * 0.98 };
+}
+
+/** The plate side: magnet pockets opening upward, in the top of the key and (side) beside it, at the key's place. */
+export function plateMagnets(magnet, side, T) {
+  const { r, depth: md } = magnetPocket(magnet);
+  let m = Manifold.cylinder(md + 1, r, r, 64).translate([0, 0, T + KEY.depth - md]);
+  if (side) for (const s of [-1, 1]) m = m.add(Manifold.cylinder(md + 1, r, r, 64).translate([s * sideMagnets(magnet).x, 0, T - md]));
+  return m;
 }

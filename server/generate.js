@@ -199,7 +199,8 @@ async function sculpted(job, image, emit, signal) {
 
 /** Belt maker: plates, hinges and art keys from its settings. Instant and free. */
 async function belt(job, emit, signal) {
-  let params = beltParams(job.belt), summary = "";
+  // Magnets are the user's own (Settings), like every magnet pocket.
+  let params = beltParams({ ...job.belt, magnet: store.myMagnet() }), summary = "";
   if (job.prompt?.trim()) {
     emit({ type: "status", text: "Claude is choosing the settings…" });
     const r = await askSettings({ what: BELT_WHAT, schema: BELT_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
