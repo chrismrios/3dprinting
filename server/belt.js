@@ -277,7 +277,10 @@ const slotFor = (p, plate) => (plate.name === "center plate" || p.artSides === "
 export function fitSize(p, plates, slot) {
   const mine = plates.filter((pl) => slotFor(p, pl) === slot);
   if (!mine.length) return null;
-  return { w: Math.min(...mine.map((pl) => pl.w)) - 8, h: Math.min(...mine.map((pl) => pl.h)) - 8 };
+  // Along the belt the art keeps 4 mm inside its plate, clear of the hinges. Across it, a side plate's art may stand
+  // 6 mm past each edge (that doesn't stop the belt bending), so the side art is big enough to keep its detail.
+  const over = slot === "center plate" ? -4 : 6;
+  return { w: Math.min(...mine.map((pl) => pl.w)) - 8, h: Math.min(...mine.map((pl) => pl.h)) + 2 * over };
 }
 
 /**
@@ -301,7 +304,7 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
       // Side magnets only where every plate this art goes on is wide enough for them too.
       // A thin color layer (0.8 mm) and the thinnest back the key allows keep the belt slim.
       // Art about half the plate's thickness: the thinnest back, a 0.6 mm color layer, raised parts 0.4 mm at most.
-      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.6, liftMax: 0.4, thickenAll: true, style: opts.style || "auto", colors: fixed ? palette.length : 4, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetCount: p.artMagnets });
+      const make = (widthMm) => buildRelief(image, { widthMm, baseMm: 0.6, colorMm: 0.6, liftMax: 0.4, thickenAll: true, smoothMm: 0.1, style: opts.style || "auto", colors: fixed ? palette.length : 4, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle, beltMagnet: magnets, beltMagnetCount: p.artMagnets });
       let r = make(opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect)))));
       if (!opts.widthMm) {
         // Fit the art itself (the picture's background is cut away), not the picture: as big as the plate allows.

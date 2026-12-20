@@ -334,3 +334,11 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 .beltSlot .slotPic { display:flex; align-items:center; gap:8px; margin:6px 0; }
 .beltSlot .slotPic img { width:64px; height:48px; object-fit:contain; background:#fff; border-radius:6px; border:1px solid var(--line, #ddd); }
 .viewModes { display:inline-grid; grid-template-columns:repeat(3, auto); margin:0; }
+
+/* Full screen 3D view: the stage covers the page (and the browser goes full screen where it can; iPhone Safari can't, so the page alone does it). */
+#stage.full { position:fixed; inset:0; z-index:60; height:100dvh !important; width:100vw; order:0; }
+#stage.full #canvasBar { top:12px; bottom:auto; left:12px; right:12px; flex-wrap:wrap; }
+#stage.full #canvasBar > :not(#fullBtn):not(#viewModes) { display:none; }
+@media (max-width: 1000px) { #stage.full #canvasBar button { flex:none; } }
+body.fullView { overflow:hidden; }
+#stage.full #dims { display:none; }

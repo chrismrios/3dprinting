@@ -99,9 +99,9 @@ function thickenThin(labels, w, h, r, palette, everyColor = false) {
   const order = [...area.keys()].sort((a, b) => Math.abs(lum[a] - mean) - Math.abs(lum[b] - mean));
   const thick = [];
   for (const c of order) {
-    // Outlines are dark; light fuzz is dropped as before. everyColor: every color but the biggest (gold lines on a black
-    // badge), so fine linework thickens instead of breaking up.
-    if (everyColor ? c === area.indexOf(Math.max(...area)) : lum[c] > mean - 40) continue;
+    // Outlines are dark; light fuzz is dropped as before. everyColor: every color (gold lines on a black badge, and
+    // the black seams inside its gold), so fine linework thickens instead of breaking up.
+    if (!everyColor && lum[c] > mean - 40) continue;
     const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0)), kept = opening(mask, w, h, r);
     const thin = Uint8Array.from(mask, (v, i) => (v && !kept[i] ? 1 : 0));
     if (!thin.some(Boolean)) continue;
@@ -109,6 +109,28 @@ function thickenThin(labels, w, h, r, palette, everyColor = false) {
   }
   for (const [c, wide] of thick) for (let i = 0; i < w * h; i++) if (wide[i] && labels[i] >= 0 && labels[i] !== c) { labels[i] = c; grown[c]++; }
   return grown;
+}
+
+/**
+ * Each cell takes the color most of its (2k+1)² neighbourhood has (the background counted as a color too): the
+ * ragged, pixel-stepped edges of a picture's soft or noisy outlines come out as clean curves, while anything wider
+ * than about k cells keeps its shape.
+ */
+function majority(labels, w, h, colors, k) {
+  const counts = [], ids = [-1, ...Array.from({ length: colors }, (_, c) => c)];
+  for (const c of ids) {
+    const m = new Uint16Array(w * h), tmp = new Uint16Array(w * h);
+    for (let y = 0; y < h; y++) { let sum = 0; const row = y * w;
+      for (let x = -k; x < w; x++) { if (x + k < w && (labels[row + x + k] < 0 ? -1 : labels[row + x + k]) === c) sum++; if (x - k - 1 >= 0 && (labels[row + x - k - 1] < 0 ? -1 : labels[row + x - k - 1]) === c) sum--; if (x >= 0) tmp[row + x] = sum; } }
+    for (let x = 0; x < w; x++) { let sum = 0;
+      for (let y = -k; y < h; y++) { if (y + k < h) sum += tmp[(y + k) * w + x]; if (y - k - 1 >= 0) sum -= tmp[(y - k - 1) * w + x]; if (y >= 0) m[y * w + x] = sum; } }
+    counts.push(m);
+  }
+  for (let i = 0; i < w * h; i++) {
+    let bc = labels[i] < 0 ? 0 : labels[i] + 1; // the cell's own color wins a tie
+    for (let j = 0; j < ids.length; j++) if (counts[j][i] > counts[bc][i]) bc = j;
+    if (bc === 0) { if (labels[i] >= 0) labels[i] = OUT; } else labels[i] = bc - 1;
+  }
 }
 
 /** Removes features thinner than the nozzle can print; their cells join the nearest surviving color. */
@@ -255,6 +277,7 @@ export function reliefParams(opts = {}) {
     // The most any color stands out (Key parts stand out): a belt keeps its art low.
     liftMax: clamp(opts.liftMax, 0, 3, 3),
     thickenAll: opts.thickenAll === true,
+    smoothMm: clamp(opts.smoothMm, 0, 1, 0),
   };
 }
 
@@ -331,6 +354,7 @@ export function buildRelief(image, input) {
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
   // Soft-edge colors go first, so only real lines are thickened.
   removeFringes(labels, w, h, colors.length);
+  if (opts.smoothMm > 0) majority(labels, w, h, colors.length, Math.max(1, Math.round(opts.smoothMm / cell)));
   const grown = thickenThin(labels, w, h, r, colors, opts.thickenAll);
   const { lost, total } = removeThin(labels, w, h, r, colors.length);
   removeFringes(labels, w, h, colors.length);

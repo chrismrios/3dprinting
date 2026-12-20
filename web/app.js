@@ -523,6 +523,25 @@ function drawBeltSlots() {
     return card;
   }));
 }
+// Full screen 3D view, on a computer and a phone. The browser's own full screen where it has one for a page (not
+// iPhone Safari): there the stage simply covers the page.
+function setFull(on) {
+  $("#stage").classList.toggle("full", on);
+  document.body.classList.toggle("fullView", on);
+  $("#fullIcon").textContent = on ? "close" : "view_in_ar"; // icons already in the app's icon subset
+  $("#fullText").textContent = on ? "Exit full screen" : "Full screen";
+}
+$("#fullBtn").addEventListener("click", async () => {
+  const on = !$("#stage").classList.contains("full");
+  setFull(on);
+  try {
+    if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else if (!on && document.fullscreenElement) await document.exitFullscreen();
+  } catch {}
+});
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("#stage").classList.contains("full")) setFull(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#stage").classList.contains("full")) setFull(false); });
+
 function showBeltMags() { $("#beltMagsBox").style.visibility = $("#beltHold").value === "magnets" ? "" : "hidden"; }
 $("#beltHold").addEventListener("change", showBeltMags);
 showBeltMags();
