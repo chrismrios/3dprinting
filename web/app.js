@@ -1,5 +1,5 @@
 import { createViewer } from "./viewer.js";
-import { allStyles, picturePrompt, ideaName } from "./picture.js";
+import { allStyles, picturePrompt, ideaName, beltPrompt } from "./picture.js";
 import { createSlicerView } from "./slicer.js";
 import { thumbImage } from "./thumbs.js";
 import { arrange, bindControls } from "./gallery.js";
@@ -424,7 +424,7 @@ async function showVersion(v) {
   setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
+  if (!v) { $("#dims").hidden = true; $("#viewModes").hidden = true; viewer.setBeds(null); showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -458,14 +458,106 @@ async function showVersion(v) {
   const same = state.shown === `${state.project.id}/${v.n}`;
   if (slicer.open) showSlicer(same || state.shown?.startsWith(state.project.id)); // same model rebuilt: show its new toolpaths
   state.shown = `${state.project.id}/${v.n}`;
-  viewer.show(parts, { keepView: same });
+  state.parts = parts;
+  $("#viewModes").hidden = false;
+  $('#viewModes [data-view="assembled"]').hidden = !parts.some((p) => p.assembled);
+  if (state.view === "assembled" && !parts.some((p) => p.assembled)) state.view = "laid";
+  await drawView({ keepView: same });
   showHoleHandle(v);
   $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
   showAdjust(v, parts);
-  showDims(parts);
   showLayout(v, parts);
   showNozzle(v);
 }
+// ---------- belt art ----------
+/** Each art slot's picture (slot → { file, url } for a new one, { url, kept } for the model's own, { removed }) and
+ *  settings (slot → { idea, widthMm, style }). Slots: the center plate, then each side plate or pair of them. */
+const beltArt = {}, beltPieces = {};
+function beltSlots() {
+  const art = $("#beltArt").value, n = +$("#beltSides").value, each = $("#beltSides2").value === "each";
+  if (art === "none") return [];
+  const out = ["center plate"];
+  if (art !== "center") for (let k = 1; k <= n; k++) out.push(...(each ? [`left ${k}`, `right ${k}`] : [`side ${k}`]));
+  return out;
+}
+/** Room for art on a slot's plate, as server/belt.js works it out (less a 4 mm margin all round). */
+function beltFit(slot) {
+  const L = +$("#beltLength").value || 700, cw = +$("#beltCW").value || 200, ch = +$("#beltCH").value || 140, sh = +$("#beltSideH").value || 80, eh = +$("#beltEndH").value || 60, n = +$("#beltSides").value || 3;
+  if (slot === "center plate") return { w: cw - 8, h: Math.max(ch, sh) - 8 };
+  const k = +slot.split(" ")[1], half = L / 2, step = (half - cw / 2) / n, x = cw / 2 + (k - 0.5) * step;
+  return { w: step * (k === n ? 0.75 : 1) - 8, h: sh + ((x - cw / 2) / (half - cw / 2)) * (eh - sh) - 8 };
+}
+const slotTitle = (slot) => (slot === "center plate" ? "Center plate" : slot.startsWith("side") ? `Side plates ${slot.split(" ")[1]} (both sides)` : slot[0].toUpperCase() + slot.slice(1));
+function beltPalette() { return [$("#beltColor").value, $("#beltPal1").value, $("#beltPal2").value, $("#beltPal3").value]; }
+function drawBeltSlots() {
+  const slots = beltSlots();
+  $("#beltSlots").replaceChildren(...slots.map((slot) => {
+    const p = (beltPieces[slot] ||= { idea: "", widthMm: "", style: "auto" }), fit = beltFit(slot), center = slot === "center plate", a = beltArt[slot];
+    const idea = el("textarea", { rows: 2, value: p.idea, placeholder: center ? 'What it shows, e.g. "GRIDIRON GODS" big, CHAMPION on a banner, 2026, a trophy' : "What it shows, e.g. a helmet with 2025, or a past champion's name", oninput: () => (p.idea = idea.value) });
+    const width = el("input", { type: "number", min: 15, max: 250, value: p.widthMm, placeholder: `Fit (${Math.round(fit.w)})`, title: "Empty: as big as fits the plate. Bigger than the plate is fine: it still lands centred", oninput: () => (p.widthMm = width.value) });
+    const style = el("select", { title: "Flat: colors level. Key parts stand out: lines and lettering 1 mm up, the subject 0.6 mm. Raised: everything but the background stands up", onchange: () => (p.style = style.value) },
+      ...[["flat", "Flat (colors level)"], ["auto", "Key parts stand out"], ["raised", "Raised design"]].map(([value, textContent]) => el("option", { value, textContent })));
+    style.value = p.style;
+    const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
+    const take = (f) => { if (!f) return; beltArt[slot] = { file: f, url: URL.createObjectURL(f) }; drawBeltSlots(); };
+    file.onchange = () => take(file.files[0]);
+    const has = a?.url && !a.removed;
+    const prompt = () => {
+      const w = +p.widthMm || fit.w, h = +p.widthMm ? (+p.widthMm * fit.h) / fit.w : fit.h;
+      const text = beltPrompt({ rules: state.settings?.beltRules, theme: $("#beltTheme").value, idea: p.idea, center, widthMm: w, heightMm: h, palette: beltPalette() });
+      showInfo(`Gemini prompt · ${slotTitle(slot)}`, [H("p", "Copy it into Gemini, then drop the picture on this plate's slot. If it comes back shaded or shiny, ask for “flat solid colors only, no shading, thicker outlines”."), copyBlock("Prompt for Gemini", text)]);
+    };
+    const card = el("div", { className: "beltSlot" },
+      el("div", { className: "slotHead" }, el("b", { textContent: slotTitle(slot) }), el("span", { className: "muted", textContent: `room about ${Math.round(fit.w)} × ${Math.round(fit.h)} mm` })),
+      idea,
+      el("div", { className: "slotPic" }, has ? el("img", { src: a.url, alt: "" }) : el("span", { className: "muted", textContent: "No picture yet" }),
+        el("button", { type: "button", className: "ai", onclick: prompt, title: "The theme, this plate's idea, its size and the belt's colors, as a prompt for Gemini" }, icon("auto_awesome"), " Prompt"),
+        el("button", { type: "button", onclick: () => file.click(), title: "Choose the picture, or drop it on this box" }, icon("upload"), has ? " Replace" : " Picture"),
+        ...(has ? [el("button", { type: "button", className: "ghost", title: "No art on this plate", onclick: () => { beltArt[slot] = a.kept ? { removed: true } : undefined; if (!a.kept) delete beltArt[slot]; drawBeltSlots(); } }, icon("delete"))] : []), file),
+      el("div", { className: "grid2" }, el("label", {}, "Width (mm)", width), el("label", {}, "Top", style)));
+    dropTarget(card, (files) => take(files[0]));
+    return card;
+  }));
+}
+for (const id of ["#beltArt", "#beltSides", "#beltSides2", "#beltLength", "#beltCW", "#beltCH", "#beltSideH", "#beltEndH"]) $(id).addEventListener("input", drawBeltSlots);
+drawBeltSlots();
+
+// ---------- view modes ----------
+/** Laid out (as stored), Assembled (a belt finished: each part moved by its `assembled`), or Print plates (each
+ *  piece where the 3MF puts it, over its build plate). */
+state.view = "laid";
+async function drawView({ keepView = false } = {}) {
+  const parts = state.parts || [];
+  for (const b of $("#viewModes").children) b.classList.toggle("on", b.dataset.view === state.view);
+  let shown = parts;
+  if (state.view === "assembled") {
+    shown = parts.map((p) => {
+      if (!p.assembled) return p;
+      const [deg, fx, fy, tx, ty, tz] = p.assembled, a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), P = p.positions, out = new Array(P.length);
+      for (let i = 0; i < P.length; i += 3) { const x = P[i] - fx, y = P[i + 1] - fy; out[i] = c * x - s * y + tx; out[i + 1] = s * x + c * y + ty; out[i + 2] = P[i + 2] + tz; }
+      return { ...p, positions: out };
+    });
+  }
+  if (state.view === "plates") {
+    const v = state.version, layout = await api(`projects/${state.project.id}/v/${v.n}/plates`);
+    if (state.version !== v) return;
+    shown = parts.map((p) => ({ ...p }));
+    for (const pc of layout.pieces) for (const i of pc.parts) {
+      const P = parts[i].positions, out = new Array(P.length);
+      for (let j = 0; j < P.length; j += 3) {
+        const x = pc.turn ? -P[j + 1] : P[j], y = pc.turn ? P[j] : P[j + 1];
+        out[j] = x + pc.at[0]; out[j + 1] = y + pc.at[1]; out[j + 2] = P[j + 2];
+      }
+      shown[i].positions = out;
+    }
+    viewer.setBeds(layout.beds, layout.bed);
+    $("#dims").hidden = false;
+    $("#dims").textContent = `${layout.beds.length} build plate${layout.beds.length > 1 ? "s" : ""} · ${layout.pieces.length} piece${layout.pieces.length > 1 ? "s" : ""}`;
+  } else { viewer.setBeds(null); showDims(shown); }
+  viewer.show(shown, { keepView });
+}
+for (const b of document.querySelectorAll("#viewModes [data-view]")) b.onclick = guard(async () => { state.view = b.dataset.view; await drawView(); });
+
 /** Raised art with a hang hole: a green ring on the 3D view to drag it along the top; letting go rebuilds there. */
 function showHoleHandle(v) {
   const p = v.params || {};
@@ -504,6 +596,7 @@ for (const b of document.querySelectorAll("#layoutBox [data-layout]")) b.onclick
   Object.assign(v, { layout: meta.layout });
   showChecks(v.layout === "plates" ? v.checks.filter((c) => !/color changes/.test(c.text)) : v.checks);
   for (const x of $("#layoutBox").querySelectorAll("[data-layout]")) x.classList.toggle("on", x.dataset.layout === meta.layout);
+  if (state.view === "plates") await drawView({ keepView: true });
   await slice(v, true); // new plates, new numbers
 });
 function showNozzle(v) {
@@ -766,6 +859,17 @@ function loadIntoForm(project, v) {
     set("#beltLength", p.lengthMm); set("#beltSides", p.sidePlates); set("#beltCW", p.centerWidth); set("#beltCH", p.centerHeight);
     set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#c9a227").toLowerCase());
     set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
+    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same");
+    (p.palette || []).forEach((c, i) => set(`#beltPal${i + 1}`, c.toLowerCase()));
+    for (const k of Object.keys(beltPieces)) delete beltPieces[k];
+    for (const [slot, q] of Object.entries(p.pieces || {})) beltPieces[slot] = { idea: q.idea || "", widthMm: q.widthMm || "", style: q.style || "auto" };
+    for (const k of Object.keys(beltArt)) delete beltArt[k];
+    drawBeltSlots();
+    if (p.pictures?.length) api(`projects/${project.id}/v/${v.n}/art`).then((thumbs) => {
+      if (state.version !== v) return;
+      for (const [slot, url] of Object.entries(thumbs)) beltArt[slot] ||= { url, kept: true };
+      drawBeltSlots();
+    }).catch(() => {});
   }
   if (project.kind === "sculpt") {
     set("#heightMm", p.heightMm); set("#baseCutMm", p.baseCutMm);
@@ -816,7 +920,17 @@ async function formJob(asNew) {
       lengthMm: v("#beltLength"), sidePlates: v("#beltSides"), centerWidth: v("#beltCW"), centerHeight: v("#beltCH"), centerShape: $("#beltShape").value,
       hinge: $("#beltHinge").value, art: $("#beltArt").value, color: $("#beltColor").value, sideHeight: v("#beltSideH"), endHeight: v("#beltEndH"),
       sweep: v("#beltSweep"), scallop: v("#beltScallop"), thickness: v("#beltT"), strapMm: v("#beltStrap"),
+      theme: $("#beltTheme").value, palette: beltPalette().slice(1), artSides: $("#beltSides2").value,
+      pieces: Object.fromEntries(beltSlots().map((slot) => { const p = beltPieces[slot] || {}; return [slot, { idea: p.idea || "", widthMm: +p.widthMm || 0, style: p.style || "auto" }]; })),
     } });
+    // New pictures go up (made smaller, as raised art does); a removed one is null; kept ones stay on the PC.
+    job.beltArt = {};
+    for (const [slot, a] of Object.entries(beltArt)) {
+      if (!a) continue;
+      if (a.removed) job.beltArt[slot] = null;
+      else if (a.file) { const canvas = await fileToCanvas(a.file, 1000), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height); job.beltArt[slot] = { width: canvas.width, height: canvas.height, rgba: base64(data) }; }
+    }
+    if (!edit) job.from = from; // Save as new model keeps the open belt's pictures
     job.name ||= `Belt ${v("#beltLength")} mm`;
   }
   if (kind === "sculpt") {

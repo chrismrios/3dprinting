@@ -7,10 +7,11 @@ Local web app that turns text or images into printable models for a Bambu Lab P2
 
 ## Layout
 - `server/` — `generate.js` pipeline, `llm.js` headless Claude CLI, `engine.js` runs Sculta in a worker,
-  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised color art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `belt.js` Belt maker (hinged plates, filament pins, art keys and the matching `keyPocket` for art pieces), `sculpted.js` one-color carved plaques from a picture's depth, `paint.js` model and photo colors → AMS color painting, `solid.js` watertight check and rebuild (manifold-3d), `threemf.js` Bambu project 3MF, `bambu.js` Bambu Studio slicing + Bambu Connect hand-off, `assist.js` prompt builder (Haiku)
+  `text.js` TrueType lettering, `relief.js` + `trace.js` + `polygons.js` picture → raised color art, `sculpt.js` image-to-3D via fal.ai (price tiers in `ENGINES`), mesh import, symmetry → printable figure, `belt.js` Belt maker (hinged plates, filament pins, each plate's art piece from its picture; `beltkey.js` the art key and the matching `keyPocket`), `sculpted.js` one-color carved plaques from a picture's depth, `paint.js` model and photo colors → AMS color painting, `solid.js` watertight check and rebuild (manifold-3d), `threemf.js` Bambu project 3MF, `bambu.js` Bambu Studio slicing + Bambu Connect hand-off, `assist.js` prompt builder (Haiku)
 - `templates/` — generated P2S project settings for the 0.4 and 0.2 mm nozzles (`scripts/make-templates.mjs`); do not edit by hand
 - `web/` — plain HTML/JS with three.js, no build step
 - `prompts/system.md` — modelling rules Claude follows. Improve this when prints come out wrong.
+- `prompts/belt.md` — the Gemini prompt for a belt art piece (centerpiece or side emblem), filled in per plate
 - `prompts/picture.md` — picture prompt rules for raised art (the Prompt builder fills them in for Gemini). Improve
   this when pictures come out hard to trace or print; the user's own edit is data/picture-prompt.md.
 - `data/` — the user's models, chats, ratings and API keys (gitignored; do not delete)

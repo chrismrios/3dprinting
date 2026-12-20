@@ -8,18 +8,19 @@
 // than the plate.
 import Module from "manifold-3d";
 import { checkPrintability, seat } from "./mesh.js";
-import { assignFilaments } from "./colors.js";
+import { assignFilaments, rgb, hex, nearest } from "./colors.js";
+import { buildRelief } from "./relief.js";
+import { KEY, keyOutline } from "./beltkey.js";
+export { KEY, keyOutline, keyPocket, KEY_BASE } from "./beltkey.js";
 import { platePlan } from "./threemf.js";
 
 const wasm = await Module();
 wasm.setup();
-const { Manifold, Mesh } = wasm;
+const { Manifold } = wasm;
 
 // Hinge, as proven on the test card: 0.4 mm around and between knuckles; pin holes 2.0 (snug) or 2.15 (looser).
 const CLEAR = 0.4, GAP = 0.4, KNUCKLE = 9, CAP = 1.5;
 export const HOLES = { snug: 2.0, loose: 2.15 };
-// The art key: a rounded trapezoid, wider at the bottom, so an art piece only fits the right way up.
-export const KEY = { bottom: 24, top: 16, height: 16, depth: 2.5, round: 2, clear: 0.25, extra: 0.4 };
 
 const num = (v, d, lo, hi) => { const x = Number(v); return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d; };
 const pick = (v, list, d) => (list.includes(v) ? v : d);
@@ -39,9 +40,22 @@ export function beltParams(o = {}) {
     hinge: pick(o.hinge, ["snug", "loose"], "snug"),
     art: pick(o.art, ["all", "center", "none"], "all"),
     strapMm: num(o.strapMm, 25, 0, 50),
-    color: /^#[0-9a-f]{6}$/i.test(o.color || "") ? o.color : "#C9A227",
+    color: isHex(o.color) ? o.color : "#C9A227",
+    // The art: one theme for every picture prompt, the colors every piece keeps to (with the plates' color, the
+    // 4 the AMS holds), one picture per plate or the same on both sides, and each piece's own settings.
+    theme: String(o.theme ?? "").slice(0, 200),
+    palette: (Array.isArray(o.palette) ? o.palette : ["#111111", "#FFFFFF", "#C8102E"]).filter(isHex).slice(0, 3),
+    artSides: o.artSides === "each" ? "each" : "same",
+    pieces: Object.fromEntries(Object.entries(o.pieces && typeof o.pieces === "object" ? o.pieces : {})
+      .filter(([k]) => SLOT.test(k)).map(([k, v]) => [k, {
+        widthMm: v?.widthMm ? num(v.widthMm, 0, 15, 250) : 0, // 0: fit the plate
+        style: pick(v?.style, ["flat", "auto", "raised"], "auto"),
+        idea: String(v?.idea ?? "").slice(0, 300),
+      }])),
   };
 }
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
+const SLOT = /^(center plate|side \d|left \d|right \d)$/;
 /** What each setting means, for Claude when the user asks for a change in words. */
 export const BELT_PARAMS = {
   lengthMm: "total belt length end to end in mm (about 700 for a display or worn belt)",
@@ -58,6 +72,10 @@ export const BELT_PARAMS = {
   art: "which plates get a key for a glued-on art piece: all, center, or none",
   strapMm: "strap width in mm for the slots in the two end plates (0 = no slots)",
   color: "plate color as #rrggbb",
+  theme: "what the belt is for, used in every art prompt (league name, year)",
+  palette: "up to 3 more colors as #rrggbb that every art piece keeps to, besides the plate color",
+  artSides: '"same" (one picture for each pair of side plates) or "each" (a picture per plate)',
+  pieces: '{"center plate" | "side 1" | "left 1" …: {widthMm (0 = fit the plate), style: "flat" | "auto" (key parts stand out) | "raised", idea}}',
 };
 
 // ---------- the belt's outline ----------
@@ -124,44 +142,6 @@ function roundedRect(cx, cy, w, h, r) {
     for (let i = 0; i <= n; i++) { const a = ((a0 + (90 * i) / n) * Math.PI) / 180; pts.push([cx + sx * (w / 2 - r) + r * Math.cos(a), cy + sy * (h / 2 - r) + r * Math.sin(a)]); }
   return pts;
 }
-/** The art key's outline, centred on the origin with its wide side down (-y). grow widens it all round. */
-export function keyOutline(grow = 0) {
-  const { bottom, top, height, round } = KEY, n = 6, b = bottom / 2 + grow, t = top / 2 + grow, hh = height / 2 + grow;
-  // Corners of the trapezoid, rounded by a small arc each.
-  const corners = [[-b, -hh], [b, -hh], [t, hh], [-t, hh]], pts = [];
-  for (let k = 0; k < 4; k++) {
-    const [px, py] = corners[(k + 3) % 4], [x, y] = corners[k], [nx, ny] = corners[(k + 1) % 4];
-    const d1 = Math.hypot(px - x, py - y), d2 = Math.hypot(nx - x, ny - y), r = Math.min(round, d1 / 3, d2 / 3);
-    const a = [x + ((px - x) / d1) * r, y + ((py - y) / d1) * r], c = [x + ((nx - x) / d2) * r, y + ((ny - y) / d2) * r];
-    for (let i = 0; i <= n; i++) { const s = i / n; pts.push([(1 - s) ** 2 * a[0] + 2 * (1 - s) * s * x + s * s * c[0], (1 - s) ** 2 * a[1] + 2 * (1 - s) * s * y + s * s * c[1]]); }
-  }
-  return pts;
-}
-
-/** How deep an art piece's back must be for the key pocket, with 1 mm of plastic left above it. */
-export const KEY_BASE = KEY.depth + KEY.extra + 1;
-
-/**
- * Cuts the Belt maker key pocket into the back (z = 0) of an art piece at (cx, cy), wide side down (-y), so the
- * piece drops onto a plate's key centred and the right way up. Returns the new mesh and whether all of the pocket
- * landed inside the piece (false when the piece is too small or has a hole in its middle).
- */
-export function keyPocket(part, cx = 0, cy = 0) {
-  const mesh = new Mesh({ numProp: 3, vertProperties: Float32Array.from(part.positions), triVerts: Uint32Array.from(part.triangles) });
-  mesh.merge();
-  const body = new Manifold(mesh), depth = KEY.depth + KEY.extra;
-  const cut = prism(keyOutline(KEY.clear), depth + 1, -1).translate([cx, cy, 0]);
-  const out = body.subtract(cut), removed = body.volume() - out.volume();
-  const g = out.getMesh(), positions = [];
-  for (let v = 0; v < g.vertProperties.length; v += g.numProp) positions.push(g.vertProperties[v], g.vertProperties[v + 1], g.vertProperties[v + 2]);
-  const ring = keyOutline(KEY.clear);
-  let area = 0;
-  for (let i = 0; i < ring.length; i++) { const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length]; area += (x1 * y2 - x2 * y1) / 2; }
-  const full = Math.abs(area) * depth;
-  [body, cut, out].forEach((m) => m.delete());
-  return { mesh: { ...part, positions, triangles: Array.from(g.triVerts) }, inside: removed > full * 0.98 };
-}
-
 // ---------- solids ----------
 const prism = (pts, h, z0 = 0) => Manifold.extrude([ccw(pts)], h).translate([0, 0, z0]);
 /** A cylinder of radius r along the line from p0 in direction d (unit, in XY), from s0 to s1, axis at height z. */
@@ -190,12 +170,12 @@ function hinge(plate, j, mine, hole) {
 }
 
 /** The belt: plates as separate parts, laid out a little apart along the belt, with the pins to cut. */
-export function buildBelt(input = {}) {
+export function buildBelt(input = {}, art0 = {}) {
   const p = beltParams(input), o = outline(p), T = p.thickness, hole = HOLES[p.hinge], notes = [];
   if (p.centerWidth > p.lengthMm - 2 * p.sidePlates * 30) throw new Error("the center plate leaves too little room for the side plates: make the belt longer or use fewer side plates");
   const joints = o.joints.map((x) => joint(o, x, T));
   const bounds = [-o.half, ...o.joints, o.half], count = bounds.length - 1, mid = (count - 1) / 2;
-  const parts = [];
+  const parts = [], plates = [];
   for (let i = 0; i < count; i++) {
     const xa = bounds[i], xb = bounds[i + 1], center = i === mid, end = i === 0 || i === count - 1;
     let pts;
@@ -207,10 +187,9 @@ export function buildBelt(input = {}) {
     if (i < count - 1) m = hinge(m, joints[i], 0, hole);
     // The art key, square to the belt's curve at the plate's middle.
     const xm = center ? 0 : end ? (i === 0 ? (xb - o.half) / 2 : (xa + o.half) / 2) : (xa + xb) / 2;
-    if (p.art === "all" || (p.art === "center" && center)) {
-      const [cx, cy] = o.c(xm), n = o.normal(xm), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI - 90;
-      m = m.add(prism(keyOutline(), KEY.depth, T).rotate([0, 0, deg]).translate([cx, cy, 0]));
-    }
+    const [cx, cy] = o.c(xm), n = o.normal(xm), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI - 90;
+    const keyed = p.art === "all" || (p.art === "center" && center);
+    if (keyed) m = m.add(prism(keyOutline(), KEY.depth, T).rotate([0, 0, deg]).translate([cx, cy, 0]));
     // Strap slots through the two end plates, square to the belt, near the end.
     if (end && count > 1 && p.strapMm > 0) {
       const x0 = i === 0 ? xb : xa, xs = Math.sign(x0) * (o.half - endRadius(o, x0) - 6), [cx, cy] = o.c(xs), n = o.normal(xs), deg = (Math.atan2(n[1], n[0]) * 180) / Math.PI;
@@ -220,28 +199,99 @@ export function buildBelt(input = {}) {
     }
     const name = center ? "center plate" : `${i < mid ? "left" : "right"} ${Math.round(Math.abs(i - mid))}`;
     parts.push({ name, m, order: i });
+    // Room for art on this plate: its length along the belt (the end plates' strap slots left clear) and height.
+    const w = center ? p.centerWidth : end ? Math.abs(xb - xa) * 0.75 : Math.abs(xb - xa), h = center ? Math.max(p.centerHeight, p.sideHeight) : 2 * o.h(xm);
+    plates.push({ name, key: keyed ? [cx, cy] : null, deg, w, h });
   }
   // Spread the plates a little apart along the belt (each prints on its own), keeping the belt's order.
   // Far enough that no two plates' boxes overlap (the joints lean with the sweep), so each is its own piece.
   const lean = Math.sin(Math.atan((2 * p.sweep) / o.half)) * Math.max(p.sideHeight, p.endHeight);
   const gap = T + lean + 10;
   const out = parts.map(({ name, m, order }) => {
-    const shifted = m.translate([(order - mid) * gap, 0, 0]), g = shifted.getMesh();
-    const positions = [];
-    for (let v = 0; v < g.vertProperties.length; v += g.numProp) positions.push(g.vertProperties[v], g.vertProperties[v + 1], g.vertProperties[v + 2]);
+    const dx = (order - mid) * gap, shifted = m.translate([dx, 0, 0]);
+    const mesh = meshOf(shifted);
     m.delete(); shifted.delete();
-    return { name, color: p.color, positions, triangles: Array.from(g.triVerts) };
+    // assembled: [turn°, from x, from y, to x, to y, to z]: where this part sits on the finished belt.
+    return { name, color: p.color, ...mesh, assembled: [0, dx, 0, 0, 0, 0] };
   });
-  assignFilaments(out);
-  seat(out);
-  const plan = platePlan(out);
+  const art = artPieces(p, plates, art0, out, notes);
+  const all = [...out, ...art.parts];
+  assignFilaments(all);
+  const plan = platePlan(all);
   const pins = joints.map((j) => Math.floor(j.len - CAP - 1));
-  const checks = [...checkPrintability(out).filter((c) => !/build volume/.test(c.text)), ...notes];
+  const checks = [...checkPrintability(all).filter((c) => !/build volume/.test(c.text)), ...notes];
   checks.unshift(plan.tooBig
-    ? { level: "error", text: "A plate is bigger than the printer's 256 mm plate: make the center plate smaller" }
-    : { level: "ok", text: `${out.length} plates, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}` });
+    ? { level: "error", text: "A piece is bigger than the printer's 256 mm plate: make it smaller" }
+    : { level: "ok", text: `${out.length} plates${art.count ? ` and ${art.count} art piece${art.count > 1 ? "s" : ""}` : ""}, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}` });
   checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
-  if (p.art !== "none") checks.push({ level: "ok", text: `Art keys on ${p.art === "all" ? "every plate" : "the center plate"}: give each art piece a Belt key pocket (Raised art → More options) and it lands centred and straight` });
-  const summary = `A ${Math.round(p.lengthMm)} mm belt: a ${p.centerWidth} × ${p.centerHeight} mm center plate and ${p.sidePlates} plate${p.sidePlates > 1 ? "s" : ""} each side, joined by ${p.hinge} hinges on filament pins.`;
-  return { parts: out, params: { ...p, type: "belt" }, checks, summary, pins };
+  if (p.art !== "none" && !art.count) checks.push({ level: "ok", text: `Art keys on ${p.art === "all" ? "every plate" : "the center plate"}: add a picture for each plate and its art piece is made to fit, with the pocket for the key` });
+  const summary = `A ${Math.round(p.lengthMm)} mm belt: a ${p.centerWidth} × ${p.centerHeight} mm center plate and ${p.sidePlates} plate${p.sidePlates > 1 ? "s" : ""} each side, joined by ${p.hinge} hinges on filament pins${art.count ? `, with ${art.count} art piece${art.count > 1 ? "s" : ""}` : ""}.`;
+  return { parts: all, params: { ...p, type: "belt", slots: slotsOf(p), pictures: art.pictures }, checks, summary, pins, plates };
 }
+
+function meshOf(m) {
+  const g = m.getMesh(), positions = [];
+  for (let v = 0; v < g.vertProperties.length; v += g.numProp) positions.push(g.vertProperties[v], g.vertProperties[v + 1], g.vertProperties[v + 2]);
+  return { positions, triangles: Array.from(g.triVerts) };
+}
+
+/** The art slots: the center plate, then each side plate (or each pair of them), nearest the center first. */
+export function slotsOf(p) {
+  const out = [];
+  if (p.art === "none") return out;
+  out.push("center plate");
+  if (p.art === "center") return out;
+  for (let k = 1; k <= p.sidePlates; k++) out.push(...(p.artSides === "same" ? [`side ${k}`] : [`left ${k}`, `right ${k}`]));
+  return out;
+}
+const slotFor = (p, plate) => (plate.name === "center plate" || p.artSides === "each" ? plate.name : plate.name.replace(/^(left|right)/, "side"));
+
+/** How big a slot's art is made by default: as big as fits its plate (the biggest plate of a pair), less a margin. */
+export function fitSize(p, plates, slot) {
+  const mine = plates.filter((pl) => slotFor(p, pl) === slot);
+  if (!mine.length) return null;
+  return { w: Math.min(...mine.map((pl) => pl.w)) - 8, h: Math.min(...mine.map((pl) => pl.h)) - 8 };
+}
+
+/**
+ * Each plate's art piece, from its slot's picture: raised art with the key pocket in its back, held to the belt's
+ * colors, laid out in a row below the plates. assembled puts it on its plate's key.
+ */
+function artPieces(p, plates, pictures = {}, plateParts, notes) {
+  const palette = [p.color, ...p.palette].map(rgb), parts = [], built = {}, have = [];
+  let count = 0;
+  const lowest = Math.min(...plateParts.flatMap((q) => q.positions.filter((_, i) => i % 3 === 1)));
+  let cursor = null, rowTop = lowest - 20, row = [];
+  for (const pl of plates) {
+    if (!pl.key) continue;
+    const slot = slotFor(p, pl), image = pictures[slot];
+    if (!image) continue;
+    if (!built[slot]) {
+      const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot), aspect = image.width / image.height;
+      const widthMm = opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect))));
+      const r = buildRelief(image, { widthMm, style: opts.style || "auto", colors: palette.length, backing: "outline", beltKey: true, removeBackground: true });
+      for (const c of r.checks) if (c.level !== "ok" && !/build volume/.test(c.text)) notes.push({ ...c, text: `${slot} art: ${c.text}` });
+      // Every color keeps to the belt's palette, so the whole belt fits the AMS.
+      for (const q of r.parts) q.color = hex(palette[nearest(rgb(q.color), palette)]);
+      built[slot] = r.parts;
+      have.push(slot);
+    }
+    count++;
+    const src = built[slot], b = bounds2(src), w = b.max[0] - b.min[0], h = b.max[1] - b.min[1];
+    // A row of art below the plates, left to right in belt order; a new row when it runs past the belt's length.
+    if (cursor === null) cursor = -p.lengthMm / 2;
+    if (cursor + w > p.lengthMm / 2 && row.length) { rowTop -= Math.max(...row) + 12; cursor = -p.lengthMm / 2; row = []; }
+    const from = [cursor + w / 2 - (b.min[0] + b.max[0]) / 2, rowTop - h / 2 - (b.min[1] + b.max[1]) / 2];
+    cursor += w + 12; row.push(h);
+    src.forEach((q, j) => {
+      const positions = q.positions.map((v, i) => (i % 3 === 0 ? v + from[0] : i % 3 === 1 ? v + from[1] : v));
+      parts.push({ name: `${pl.name} art${j ? ` ${j + 1}` : ""}`, color: q.color, positions, triangles: q.triangles.slice(), assembled: [pl.deg, from[0], from[1], pl.key[0], pl.key[1], p.thickness] });
+    });
+  }
+  return { parts, count, pictures: have };
+}
+const bounds2 = (parts) => {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const q of parts) for (let i = 0; i < q.positions.length; i++) { const k = i % 3; min[k] = Math.min(min[k], q.positions[i]); max[k] = Math.max(max[k], q.positions[i]); }
+  return { min, max };
+};

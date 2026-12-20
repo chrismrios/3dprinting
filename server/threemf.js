@@ -139,11 +139,12 @@ function placements(parts, groups, box, perColor) {
     groups.forEach((g, k) => { const key = [...new Set(g.flatMap((i) => slotsOf(parts[i])))].sort().join(); byColor.set(key, [...(byColor.get(key) || []), k]); });
     sets.push(...byColor.values());
   }
-  const colored = new Set(parts.flatMap(slotsOf)).size > 1; // a purge tower needs its corner
+  // A plate that changes color needs its purge tower's corner; one holding a single color doesn't.
+  const colorsOf = (k) => new Set(groups[k].flatMap((i) => slotsOf(parts[i])));
   const plates = []; // { ks, layout: "as is" | packed spots }
   for (const ks of sets) {
     if (fitsAsIs(ks) || ks.length === 1) plates.push({ ks, asIs: true });
-    else plates.push(...pack(ks, extent, colored));
+    else plates.push(...pack(ks, extent, colorsOf));
   }
   const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9), place = [];
   plates.forEach((pl, p) => {
@@ -165,20 +166,32 @@ function placements(parts, groups, box, perColor) {
  * turned a quarter if that sits lower, 8 mm apart, clear of the purge tower's corner. A piece too big for any plate
  * gets one of its own (the size check reports it).
  */
-function pack(ks, extent, colored) {
+function pack(ks, extent, colorsOf) {
   const size = (k) => { const [lo, hi] = extent([k]); return [hi[0] - lo[0], hi[1] - lo[1]]; };
-  const order = [...ks].sort((a, b) => size(b)[0] * size(b)[1] - size(a)[0] * size(a)[1]);
-  const tower = colored ? [TOWER_SPOTS[0][0] - 5, TOWER_SPOTS[0][1] - 5, TOWER_SPOTS[0][0] + TOWER.w, TOWER_SPOTS[0][1] + TOWER.d] : null;
-  const plates = [];
-  const spotOn = (pl, w, d) => {
-    const xs = [MARGIN, ...pl.rects.map((r) => r[2] + GAP), ...(tower ? [tower[2] + GAP] : [])];
-    const ys = [MARGIN, ...pl.rects.map((r) => r[3] + GAP), ...(tower ? [tower[3] + GAP] : [])];
+  // A few orders (biggest area, longest side, widest, deepest first), each with single-color pieces sparing the
+  // tower corner or not: the one needing fewest plates wins, then the one whose last plate is emptiest.
+  const orders = [(k) => size(k)[0] * size(k)[1], (k) => Math.max(...size(k)), (k) => size(k)[0], (k) => size(k)[1], (k) => size(k)[0] + size(k)[1]]
+    .map((f) => [...ks].sort((a, b) => f(b) - f(a) || a - b));
+  let best = null;
+  for (const order of orders) for (const spare of [true, false]) {
+    const plates = packInOrder(order, size, colorsOf, spare);
+    const used = (pl) => pl.spots.reduce((s, [k]) => s + size(k)[0] * size(k)[1], 0);
+    if (!best || plates.length < best.length || (plates.length === best.length && used(plates.at(-1)) < used(best.at(-1)))) best = plates;
+  }
+  return best.map((pl) => ({ ks: pl.spots.map(([k]) => k), spots: pl.spots }));
+}
+function packInOrder(order, size, colorsOf, spareCorner) {
+  const tower = [TOWER_SPOTS[0][0] - 5, TOWER_SPOTS[0][1] - 5, TOWER_SPOTS[0][0] + TOWER.w, TOWER_SPOTS[0][1] + TOWER.d];
+  const overlaps = (r, o, gap) => r[0] < o[2] + gap && o[0] < r[2] + gap && r[1] < o[3] + gap && o[1] < r[3] + gap;
+  const plates = [], several = spareCorner && new Set(order.flatMap((k) => [...colorsOf(k)])).size > 1;
+  const spotOn = (pl, w, d, towered) => {
+    const xs = [MARGIN, ...pl.rects.map((r) => r[2] + GAP), ...(towered ? [tower[2] + GAP] : [])];
+    const ys = [MARGIN, ...pl.rects.map((r) => r[3] + GAP), ...(towered ? [tower[3] + GAP] : [])];
     let best = null;
     for (const y of ys) for (const x of xs) {
       const r = [x, y, x + w, y + d];
       if (r[2] > BED.x - MARGIN || r[3] > BED.y - MARGIN) continue;
-      const hits = (o, gap) => r[0] < o[2] + gap && o[0] < r[2] + gap && r[1] < o[3] + gap && o[1] < r[3] + gap;
-      if (pl.rects.some((o) => hits(o, GAP - 0.01)) || (tower && hits(tower, 0))) continue;
+      if (pl.rects.some((o) => overlaps(r, o, GAP - 0.01)) || (towered && overlaps(r, tower, 0))) continue;
       if (!best || r[3] < best[3] || (r[3] === best[3] && x < best[0])) best = r;
     }
     return best;
@@ -187,10 +200,19 @@ function pack(ks, extent, colored) {
     const [w, d] = size(k);
     let done = false;
     for (const pl of [...plates, null]) {
-      const target = pl || { rects: [], spots: [] };
-      const flat = spotOn(target, w, d), turned = w !== d ? spotOn(target, d, w) : null;
-      const pick = flat && (!turned || flat[3] <= turned[3]) ? [flat, false] : turned ? [turned, true] : null;
+      const target = pl || { rects: [], spots: [], colors: new Set() };
+      const colors = new Set([...target.colors, ...colorsOf(k)]), towered = colors.size > 1;
+      // A plate that starts changing color needs its tower corner free of what is already on it.
+      if (towered && pl && target.colors.size <= 1 && target.rects.some((o) => overlaps(o, tower, 0))) continue;
+      // Single-color pieces keep off the tower corner too when the model has several colors, so a colored piece
+      // can still join their plate later; they take the corner only when nothing else fits.
+      const choose = (keepOff) => {
+        const flat = spotOn(target, w, d, keepOff), turned = w !== d ? spotOn(target, d, w, keepOff) : null;
+        return flat && (!turned || flat[3] <= turned[3]) ? [flat, false] : turned ? [turned, true] : null;
+      };
+      const pick = choose(towered || several) || (!towered && several ? choose(false) : null);
       if (!pick && pl) continue;
+      target.colors = colors;
       if (!pick) { // too big even for an empty plate: alone, centered
         target.rects.push([0, 0, BED.x, BED.y]);
         target.spots.push([k, { x: (BED.x - w) / 2, y: (BED.y - d) / 2, turn: false }]);
@@ -204,7 +226,20 @@ function pack(ks, extent, colored) {
     }
     if (!done) throw new Error("could not place a piece");
   }
-  return plates.map((pl) => ({ ks: pl.spots.map(([k]) => k), spots: pl.spots }));
+  return plates;
+}
+
+/**
+ * The print layout, as the 3MF has it: each build plate's corner (Bambu Studio's grid of beds), and for each piece
+ * its parts, its plate, a quarter turn or not, and its shift. For the 3D view's Print plates.
+ */
+export function printLayout(parts, platePerPiece = false) {
+  const { groups, box } = pieces(parts);
+  const { plates, place } = placements(parts, groups, box, platePerPiece);
+  const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9);
+  const beds = plates.map((_, p) => [(p % cols) * BED.x * 1.2, -Math.floor(p / cols) * BED.y * 1.2]);
+  const plateOf = new Map(plates.flatMap((ks, p) => ks.map((k) => [k, p])));
+  return { bed: [BED.x, BED.y], beds, pieces: groups.map((g, k) => ({ parts: g, plate: plateOf.get(k), ...place[k] })) };
 }
 
 /** How many plates a model takes, and whether every piece fits the bed (for the size check). */

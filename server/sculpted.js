@@ -8,7 +8,7 @@ import { findBackground } from "./relief.js";
 import { checkPrintability, seat } from "./mesh.js";
 import { assignFilaments } from "./colors.js";
 import { MeshoptSimplifier } from "meshoptimizer";
-import { keyPocket, KEY_BASE } from "./belt.js";
+import { keyPocket, KEY_BASE } from "./beltkey.js";
 
 await MeshoptSimplifier.ready;
 

@@ -12,6 +12,7 @@ const PROJECTS = join(DATA, "projects");
 // The picture prompt rules: the app's own (prompts/picture.md, improved over time) unless the user saved their own.
 const PICTURE_RULES = new URL("../prompts/picture.md", import.meta.url);
 const MY_PICTURE_RULES = join(DATA, "picture-prompt.md");
+const beltRules = () => readFileSync(new URL("../prompts/belt.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const appPictureRules = () => readFileSync(PICTURE_RULES, "utf8").replace(/\r\n/g, "\n");
 const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", magnet: { dia: 6, thick: 2 } };
 const MAX_UNDO = 15;
@@ -95,7 +96,7 @@ export function publicSettings() {
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
     magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [],
     pictureRules: existsSync(MY_PICTURE_RULES) ? readFileSync(MY_PICTURE_RULES, "utf8").replace(/\r\n/g, "\n") : appPictureRules(),
-    pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES) };
+    pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES), beltRules: beltRules() };
 }
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {

@@ -206,9 +206,13 @@ async function belt(job, emit, signal) {
     if (r.changes) params = beltParams({ ...params, ...r.changes });
     summary = r.text;
   }
-  emit({ type: "status", text: "Building the belt…" });
-  const built = buildBelt(params);
-  const v = save(job, { ...built, summary: summary || built.summary }, "belt");
+  // Each slot's picture: new ones from the form, the rest kept from the version being updated (or copied).
+  const was = job.update && job.projectId ? store.source(job.projectId, job.n) : job.from?.projectId ? store.source(job.from.projectId, job.from.n) : null;
+  const art = { ...(was?.art || {}) };
+  for (const [slot, image] of Object.entries(job.beltArt || {})) if (image === null) delete art[slot]; else art[slot] = image;
+  emit({ type: "status", text: Object.keys(art).length ? "Building the belt and its art…" : "Building the belt…" });
+  const built = buildBelt(params, art);
+  const v = save(job, { ...built, summary: summary || built.summary, source: { art } }, "belt");
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 const BELT_WHAT = "a championship belt of flat plates joined by filament-pin hinges, with keys for glued-on art pieces";
@@ -273,7 +277,7 @@ async function tune(job, emit) {
     const changes = Object.fromEntries(Object.entries(job.changes || {}).filter(([k]) => k in BELT_PARAMS));
     if (!Object.keys(changes).length) throw new Error("nothing to change");
     emit({ type: "status", text: "Rebuilding…" });
-    const built = buildBelt({ ...meta.params, ...changes });
+    const built = buildBelt({ ...meta.params, ...changes }, store.source(projectId, n)?.art);
     store.replaceVersion(projectId, n, { summary: built.summary, checks: built.checks }, { parts: built.parts, params: built.params });
     return emit({ type: "done", projectId, n: +n, changed: true });
   }
@@ -307,7 +311,7 @@ async function chat(job, emit, signal) {
     reply = r.text;
     if (r.changes && Object.keys(r.changes).length) {
       emit({ type: "status", text: "Rebuilding…" });
-      const built = buildBelt({ ...meta.params, ...r.changes });
+      const built = buildBelt({ ...meta.params, ...r.changes }, store.source(projectId, n)?.art);
       result = { ...built };
     }
   } else if (meta.mode === "relief" || meta.mode === "sculpt") {

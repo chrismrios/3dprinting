@@ -66,3 +66,34 @@ export function ideaName(idea = "") {
   const quoted = /["“]([^"”]{2,60})["”]/.exec(idea)?.[1];
   return (quoted || idea.split(/[,.;:\n]/)[0]).trim().slice(0, 60);
 }
+
+/** A plain name for a filament color, so Gemini reads the palette the same way every time. */
+const NAMES = [["black", [17, 17, 17]], ["white", [255, 255, 255]], ["metallic gold", [201, 162, 39]], ["silver gray", [160, 165, 170]],
+  ["red", [200, 16, 46]], ["dark red", [120, 20, 30]], ["orange", [240, 120, 20]], ["yellow", [250, 210, 30]], ["green", [20, 140, 60]],
+  ["dark green", [15, 70, 40]], ["royal blue", [30, 70, 180]], ["navy blue", [20, 30, 80]], ["sky blue", [100, 170, 230]], ["purple", [100, 40, 140]],
+  ["pink", [235, 120, 170]], ["brown", [110, 70, 40]], ["teal", [20, 130, 130]]];
+export function colorName(hexColor) {
+  const c = [1, 3, 5].map((i) => parseInt(hexColor.slice(i, i + 2), 16));
+  const [name] = NAMES.reduce((best, n) => { const d = n[1].reduce((s, v, i) => s + (v - c[i]) ** 2, 0); return d < best[1] ? [n[0], d] : best; }, ["", Infinity]);
+  return `${name} (${hexColor.toUpperCase()})`;
+}
+
+/** The Gemini prompt for one belt art piece (prompts/belt.md): the big centerpiece or a smaller side emblem. */
+export function beltPrompt({ rules, theme, idea, center, widthMm, heightMm, palette }) {
+  const w = Math.round(+widthMm || 100), h = Math.round(+heightMm || 80), ratio = w / h;
+  const pct = (mm, of) => `${Math.max(0.4, Math.round((mm / of) * 1000) / 10)}%`;
+  const vars = {
+    theme: theme?.trim() || "a fantasy football league",
+    role: center ? "the big centerpiece of a championship title belt" : "a smaller side plate emblem for a championship title belt",
+    idea: idea?.trim() || (center ? 'Show the league name big across the middle, "CHAMPION" on a banner and the year, with a football and a trophy.' : "Show one bold emblem: a football, a helmet or a star with a short word or year."),
+    look: center
+      ? "a bold, symmetrical pro-wrestling title-belt emblem: a crest or shield with a thick border, ornate but chunky, like an enamel pin"
+      : "a simple, chunky badge that matches the centerpiece: one symbol with a thick border, readable from across a room",
+    width: String(w), height: String(h),
+    shape: ratio > 1.15 ? `Landscape, about ${ratio.toFixed(1)}:1 (wider than tall)` : ratio < 0.87 ? `Portrait, about 1:${(1 / ratio).toFixed(1)} (taller than wide)` : "A square image",
+    palette: palette.map(colorName).join(", "),
+    line: `${pct(1, w)} of the image width (about 1 mm when printed)`,
+    letters: `${pct(center ? 6 : 5, h)} of the image height (about ${center ? 6 : 5} mm when printed)`,
+  };
+  return String(rules || "").replace(/<!--[\s\S]*?-->/g, "").replace(/\{(\w+)\}/g, (all, k) => vars[k] ?? all).replace(/\n{3,}/g, "\n\n").trim();
+}

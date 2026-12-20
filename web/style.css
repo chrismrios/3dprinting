@@ -326,3 +326,11 @@ dialog::backdrop { background:rgb(0 0 0 / .35); }
 #artTemplate { font-family:ui-monospace, Consolas, monospace; font-size:12.5px; line-height:1.45; }
 #thickNote:not(:empty) { margin:6px 0 0; }
 @media (max-width: 1000px) { #canvasBar { left:12px; top:auto; bottom:12px; justify-content:center; } #canvasBar button { flex:1; padding:6px; font-size:12px; } }
+
+.beltPalette { gap:6px; }
+.beltPalette input[type=color] { width:44px; height:32px; padding:2px; }
+.beltSlot { border:1px solid var(--line, #ddd); border-radius:10px; padding:8px 10px; margin:8px 0; }
+.beltSlot .slotHead { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.beltSlot .slotPic { display:flex; align-items:center; gap:8px; margin:6px 0; }
+.beltSlot .slotPic img { width:64px; height:48px; object-fit:contain; background:#fff; border-radius:6px; border:1px solid var(--line, #ddd); }
+.viewModes { display:inline-grid; grid-template-columns:repeat(3, auto); margin:0; }

@@ -1,6 +1,6 @@
 // Local-only web server. It can start Claude and Bambu Studio, so it never listens beyond localhost.
 import { createServer } from "node:http";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { createGzip, gzipSync } from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -13,6 +13,8 @@ import { spendEstimate } from "./generate.js";
 import { sliceVersion, sliceSummary, sendToBambuConnect, hasBambuConnect } from "./bambu.js";
 import { readToolpaths } from "./toolpaths.js";
 import { buildPrompt } from "./assist.js";
+import { printLayout } from "./threemf.js";
+import { PNG } from "pngjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
@@ -63,6 +65,17 @@ function file(res, path, extra = {}) {
   res.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream", "Cache-Control": own ? "no-store" : "no-cache", ...extra });
   createReadStream(path).pipe(res);
 }
+/** A small PNG (data URL) of a kept picture ({width, height, rgba}), for the form. */
+function thumbnail({ width, height, rgba }, side = 160) {
+  const src = Buffer.from(rgba, "base64"), k = Math.min(1, side / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * k)), h = Math.max(1, Math.round(height * k)), png = new PNG({ width: w, height: h });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (Math.min(height - 1, Math.floor(y / k)) * width + Math.min(width - 1, Math.floor(x / k))) * 4;
+    src.copy(png.data, (y * w + x) * 4, i, i + 4);
+  }
+  return `data:image/png;base64,${PNG.sync.write(png).toString("base64")}`;
+}
+
 async function body(req) {
   const chunks = [];
   let size = 0;
@@ -159,6 +172,17 @@ async function api(req, res, path) {
       if (c === "duplicate" && m === "POST") return send(res, 200, store.duplicateProject(id, n, (await body(req)).name));
       if (c === "open" && m === "POST") return openInBambu(id, n), send(res, 200, {});
       if (c === "layout" && m === "PUT") return send(res, 200, store.setLayout(id, n, (await body(req)).layout));
+      if (c === "plates" && m === "GET") {
+        // Where each piece prints: the 3D view's Print plates.
+        const f = store.versionFile(id, n, "mesh.json"), meta = store.versionData(id, n).meta;
+        if (!f) return send(res, 404, { error: "no such version" });
+        return send(res, 200, printLayout(JSON.parse(readFileSync(f, "utf8")), meta.layout === "plates"));
+      }
+      if (c === "art" && m === "GET") {
+        // A belt's art pictures, small, for the form's slots.
+        const art = store.source(id, n)?.art || {};
+        return send(res, 200, Object.fromEntries(Object.entries(art).map(([slot, im]) => [slot, thumbnail(im)])));
+      }
       if (c === "nozzle" && m === "PUT") return send(res, 200, store.setNozzle(id, n, String((await body(req)).nozzle)));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
       if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});

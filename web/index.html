@@ -127,7 +127,12 @@
           <div class="grid2"><label>Thickness (mm)<input id="beltT" type="number" value="6" min="5" max="10" step="0.5" title="6 mm is what your hinge test used"></label>
             <label>Strap width (mm)<input id="beltStrap" type="number" value="25" min="0" max="50" title="Slots in the two end plates for a strap; 0 = none"></label></div>
         </details>
-        <p class="muted">Free and instant. Make each art piece as Raised art with <b>Belt key pocket</b> on (More options), at any size: it lands centred on its plate.</p>
+        <div class="fieldHead"><span>Art <span class="muted">(a Gemini picture per plate; made to fit, with the pocket for its key)</span></span></div>
+        <label>Theme<input id="beltTheme" maxlength="200" placeholder='e.g. the "Gridiron Gods" fantasy football league, 2026' title="Goes into every Gemini prompt, so all the art matches"></label>
+        <div class="grid2"><label>Art colors<span class="row beltPalette"><input type="color" id="beltPal1" value="#111111" title="Every art piece keeps to the plate color plus these 3: the 4 colors the AMS holds"><input type="color" id="beltPal2" value="#ffffff"><input type="color" id="beltPal3" value="#c8102e"></span></label>
+          <label>Side plates<select id="beltSides2" title="One picture for each pair of side plates, or one per plate"><option value="same">Same art both sides</option><option value="each">A picture per plate</option></select></label></div>
+        <div id="beltSlots"></div>
+        <p class="muted">Free and instant. Each picture becomes raised art sized to its plate (or the width you give), with a pocket that drops over the plate's key.</p>
       </div>
 
       <div class="genBar"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button>
@@ -141,6 +146,7 @@
     <div id="dragTip" hidden></div>
     <div id="slicer" hidden></div>
     <div id="canvasBar" hidden>
+      <span id="viewModes" class="seg2 viewModes" hidden><button type="button" data-view="laid" class="on" title="Every piece as it is printed, laid out">Laid out</button><button type="button" data-view="assembled" title="The finished belt: plates hinged together, art on its keys">Assembled</button><button type="button" data-view="plates" title="Each piece on its build plate, as Bambu Studio will print it">Print plates</button></span>
       <button id="slicerBtn" title="See the lines Bambu Studio will actually print, layer by layer: check that lettering reads before you print"><span class="i">print</span> <span id="slicerText">Slicer view</span></button>
       <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
       <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>

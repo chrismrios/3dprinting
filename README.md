@@ -92,8 +92,15 @@ Flat plates joined by hinges, laid out over as few build plates as they fit on. 
 the center plate's size and shape, the sweep (how far the ends rise when it lies flat) and the hinge fit: **Snug**
 (2.0 mm pin holes) or **Looser** (2.15 mm), both from a printed hinge test. Cut 1.75 mm filament to the pin lengths
 in the checks and push each pin in from the bottom edge; the top of every hole is closed. Each plate has a raised
-key, wider at the bottom; make the art as Raised art with **Belt key pocket** on, at any size, and it drops onto the
-key centred and the right way up. Strap slots in the end plates take a strap.
+key, wider at the bottom, and its own **art slot** on the form: give the belt a theme and 3 art colors, press
+**Prompt** on a slot for a Gemini prompt sized to that plate (the big centerpiece or a smaller side emblem; the
+rules are in `prompts/belt.md`), then drop Gemini's picture on the slot. Each picture becomes raised art (Flat, Key
+parts stand out or Raised) as big as fits its plate, or the width you give, with a pocket that drops over the key
+centred and the right way up. Every piece keeps to the plate color plus the 3 art colors, so the belt fits the AMS.
+Side plates can share one picture per pair or have their own. The 3D view shows it **Laid out**, **Assembled**
+(hinged together, art on its keys) or on its **Print plates**, packed onto as few build plates as it takes. Strap
+slots in the end plates take a strap. A single art piece can also be made on its own as Raised art with **Belt key
+pocket** on.
 
 ## Nozzle
 Each model's Print card has a **0.4 / 0.2 mm** nozzle switch (default in Settings). The project then uses Bambu

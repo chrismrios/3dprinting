@@ -20,6 +20,7 @@ export function createViewer(host) {
   grid.material.opacity = 0.35;
   grid.material.transparent = true;
   scene.add(grid);
+  const extra = []; // more beds, for Print plates
   const model = new THREE.Group();
   scene.add(model);
   const draw = () => renderer.render(scene, camera);
@@ -95,6 +96,20 @@ export function createViewer(host) {
         const distance = Math.max(size * 1.5, 60);
         camera.position.copy(controls.target).add(new THREE.Vector3(0.35, -0.75, 0.6).normalize().multiplyScalar(distance));
         controls.update();
+      }
+      draw();
+    },
+    /** Build plates to show under a print layout: [x, y] corners of beds w × d mm; null for the one bed in the middle. */
+    setBeds(beds, [w, d] = [256, 256]) {
+      for (const g of extra) { scene.remove(g); g.geometry.dispose(); g.material.dispose(); }
+      extra.length = 0;
+      grid.visible = !beds;
+      for (const [x, y] of beds || []) {
+        const g = new THREE.GridHelper(w, 16, 0x16a34a, 0x888888);
+        g.rotation.x = Math.PI / 2;
+        g.position.set(x + w / 2, y + d / 2, -0.05);
+        g.material.opacity = 0.45; g.material.transparent = true;
+        scene.add(g); extra.push(g);
       }
       draw();
     },

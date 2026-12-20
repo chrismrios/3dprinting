@@ -820,3 +820,32 @@ test("belt: watertight plates that fit the printer, hinges on both sides of each
   assert.equal(keyPocket(box).inside, true);
   assert.equal(keyPocket(box, 15, 0).inside, false);
 });
+
+test("belt art: each plate's picture becomes keyed raised art in the belt's 4 colors, on as few build plates as it takes; prompts fill in", async () => {
+  const { buildBelt } = await import("../server/belt.js");
+  const { printLayout } = await import("../server/threemf.js");
+  const { beltPrompt, colorName } = await import("../web/picture.js");
+  const pic = (w, h) => { const rgba = Buffer.alloc(w * h * 4, 255); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = ((x - w / 2) / (w * 0.45)) ** 2 + ((y - h / 2) / (h * 0.45)) ** 2; if (e < 1) rgba.set(e < 0.4 ? [190, 20, 40, 255] : [30, 90, 200, 255], (y * w + x) * 4); } return { width: w, height: h, rgba: rgba.toString("base64") }; };
+  const r = buildBelt({ pieces: { "center plate": { style: "raised" }, "side 1": { widthMm: 60 } } }, { "center plate": pic(300, 200), "side 1": pic(200, 200), "side 2": pic(200, 160), "side 3": pic(200, 200) });
+  const art = r.parts.filter((p) => / art/.test(p.name));
+  assert.equal(new Set(art.map((p) => p.name.replace(/ art.*/, ""))).size, 7, "art on all 7 plates");
+  assert.deepEqual(r.params.pictures.sort(), ["center plate", "side 1", "side 2", "side 3"]);
+  // Held to the plates' gold plus black, white and red: the blue in the pictures became the nearest of those.
+  assert.ok(new Set(r.parts.map((p) => p.color.toLowerCase())).size <= 4);
+  assert.ok(art.every((p) => ["#111111", "#ffffff", "#c8102e", "#c9a227"].includes(p.color.toLowerCase())), art.map((p) => p.color).join());
+  // Every part knows where it sits on the finished belt; art sits on top of its plate.
+  assert.ok(r.parts.every((p) => p.assembled?.length === 6));
+  assert.ok(art.every((p) => p.assembled[5] === 6));
+  // A side piece given a width is that wide.
+  const s1 = r.parts.filter((p) => p.name.startsWith("left 1 art")), b = bounds(s1);
+  assert.ok(Math.abs(b.max[0] - b.min[0] - 60) < 1.5, `${b.max[0] - b.min[0]}`);
+  const layout = printLayout(r.parts);
+  assert.ok(layout.beds.length <= 4, `${layout.beds.length} build plates`);
+  assert.equal(layout.pieces.length, 14);
+  // Prompts: the big one and a side one, with sizes, shape and the palette by name.
+  const big = beltPrompt({ rules: "{role} | {theme} | {idea} | {shape} | {palette} | {letters}", theme: "the Gridiron Gods league", idea: "", center: true, widthMm: 192, heightMm: 132, palette: ["#C9A227", "#111111", "#FFFFFF", "#C8102E"] });
+  assert.match(big, /big centerpiece/); assert.match(big, /Gridiron Gods/); assert.match(big, /Landscape/); assert.match(big, /metallic gold \(#C9A227\), black/); assert.match(big, /CHAMPION/);
+  const side = beltPrompt({ rules: "{role} | {shape}", center: false, widthMm: 80, heightMm: 70, palette: ["#C9A227"] });
+  assert.match(side, /side plate emblem for a championship title belt \| A square image/);
+  assert.equal(colorName("#0a0a0a"), "black (#0A0A0A)");
+});

@@ -3,7 +3,7 @@ import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors
 import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
-import { keyPocket, KEY_BASE } from "./belt.js";
+import { keyPocket, KEY_BASE } from "./beltkey.js";
 
 const MIN_FEATURE_MM = 0.35; // narrower than this will not print with a 0.4 mm nozzle
 const MAX_SIDE = 1200;
