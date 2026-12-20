@@ -46,6 +46,7 @@ export function beltParams(o = {}) {
     theme: String(o.theme ?? "").slice(0, 200),
     palette: (Array.isArray(o.palette) ? o.palette : ["#111111", "#FFFFFF", "#C8102E"]).filter(isHex).slice(0, 3),
     artSides: o.artSides === "each" ? "each" : "same",
+    artNozzle: String(o.artNozzle) === "0.2" ? "0.2" : "0.4",
     pieces: Object.fromEntries(Object.entries(o.pieces && typeof o.pieces === "object" ? o.pieces : {})
       .filter(([k]) => SLOT.test(k)).map(([k, v]) => [k, {
         widthMm: v?.widthMm ? num(v.widthMm, 0, 15, 250) : 0, // 0: fit the plate
@@ -74,6 +75,7 @@ export const BELT_PARAMS = {
   color: "plate color as #rrggbb",
   theme: "what the belt is for, used in every art prompt (league name, year)",
   palette: "up to 3 more colors as #rrggbb that every art piece keeps to, besides the plate color",
+  artNozzle: '"0.4" or "0.2": the nozzle the art pieces print with; 0.2 keeps detail down to 0.2 mm (the plates always print at 0.4)',
   artSides: '"same" (one picture for each pair of side plates) or "each" (a picture per plate)',
   pieces: '{"center plate" | "side 1" | "left 1" …: {widthMm (0 = fit the plate), style: "flat" | "auto" (key parts stand out) | "raised", idea}}',
 };
@@ -212,7 +214,7 @@ export function buildBelt(input = {}, art0 = {}) {
     const mesh = meshOf(shifted);
     m.delete(); shifted.delete();
     // assembled: [turn°, from x, from y, to x, to y, to z]: where this part sits on the finished belt.
-    return { name, color: p.color, ...mesh, assembled: [0, dx, 0, 0, 0, 0] };
+    return { name, printGroup: "plates", color: p.color, ...mesh, assembled: [0, dx, 0, 0, 0, 0] };
   });
   const art = artPieces(p, plates, art0, out, notes);
   const all = [...out, ...art.parts];
@@ -224,6 +226,9 @@ export function buildBelt(input = {}, art0 = {}) {
     ? { level: "error", text: "A piece is bigger than the printer's 256 mm plate: make it smaller" }
     : { level: "ok", text: `${out.length} plates${art.count ? ` and ${art.count} art piece${art.count > 1 ? "s" : ""}` : ""}, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}` });
   checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
+  if (art.count) checks.push({ level: "ok", text: p.artNozzle === "0.2"
+    ? "The art has its own build plates, after the belt plates: print the belt plates with the 0.4 nozzle, then switch this model to 0.2 (Print card) and print the art plates"
+    : "The art has its own build plates, after the belt plates, so you can print them separately" });
   if (p.art !== "none" && !art.count) checks.push({ level: "ok", text: `Art keys on ${p.art === "all" ? "every plate" : "the center plate"}: add a picture for each plate and its art piece is made to fit, with the pocket for the key` });
   const summary = `A ${Math.round(p.lengthMm)} mm belt: a ${p.centerWidth} × ${p.centerHeight} mm center plate and ${p.sidePlates} plate${p.sidePlates > 1 ? "s" : ""} each side, joined by ${p.hinge} hinges on filament pins${art.count ? `, with ${art.count} art piece${art.count > 1 ? "s" : ""}` : ""}.`;
   return { parts: all, params: { ...p, type: "belt", slots: slotsOf(p), pictures: art.pictures }, checks, summary, pins, plates };
@@ -268,8 +273,13 @@ function artPieces(p, plates, pictures = {}, plateParts, notes) {
     if (!image) continue;
     if (!built[slot]) {
       const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot), aspect = image.width / image.height;
-      const widthMm = opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect))));
-      const r = buildRelief(image, { widthMm, style: opts.style || "auto", colors: palette.length, backing: "outline", beltKey: true, removeBackground: true });
+      const make = (widthMm) => buildRelief(image, { widthMm, style: opts.style || "auto", colors: palette.length, backing: "outline", beltKey: true, removeBackground: true, nozzle: p.artNozzle });
+      let r = make(opts.widthMm || Math.max(15, Math.min(250, Math.round(Math.min(fit.w, fit.h * aspect)))));
+      if (!opts.widthMm) {
+        // Fit the art itself (the picture's background is cut away), not the picture: as big as the plate allows.
+        const b = bounds2(r.parts), w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], k = Math.min(fit.w / w, fit.h / h);
+        if (Math.abs(k - 1) > 0.02) r = make(Math.max(15, Math.min(250, Math.round(r.params.widthMm * k))));
+      }
       for (const c of r.checks) if (c.level !== "ok" && !/build volume/.test(c.text)) notes.push({ ...c, text: `${slot} art: ${c.text}` });
       // Every color keeps to the belt's palette, so the whole belt fits the AMS.
       for (const q of r.parts) q.color = hex(palette[nearest(rgb(q.color), palette)]);
@@ -278,6 +288,11 @@ function artPieces(p, plates, pictures = {}, plateParts, notes) {
     }
     count++;
     const src = built[slot], b = bounds2(src), w = b.max[0] - b.min[0], h = b.max[1] - b.min[1];
+    // Wider than its plate, the art reaches over the hinges and stops the belt bending there. Fine for the center
+    // piece of a display belt, so a note, not a refusal.
+    const over = Math.round(w - pl.w);
+    if (over > 0 && !notes.some((n) => n.text.startsWith(`${slot} art is`)))
+      notes.push({ level: "warn", text: `${slot} art is ${Math.round(w)} mm wide, ${over} mm more than its plate: it reaches over the hinges, so the belt won't bend there. Fine for display; make it ${Math.floor(pl.w - 8)} mm or less to keep it flexible` });
     // A row of art below the plates, left to right in belt order; a new row when it runs past the belt's length.
     if (cursor === null) cursor = -p.lengthMm / 2;
     if (cursor + w > p.lengthMm / 2 && row.length) { rowTop -= Math.max(...row) + 12; cursor = -p.lengthMm / 2; row = []; }
@@ -285,7 +300,7 @@ function artPieces(p, plates, pictures = {}, plateParts, notes) {
     cursor += w + 12; row.push(h);
     src.forEach((q, j) => {
       const positions = q.positions.map((v, i) => (i % 3 === 0 ? v + from[0] : i % 3 === 1 ? v + from[1] : v));
-      parts.push({ name: `${pl.name} art${j ? ` ${j + 1}` : ""}`, color: q.color, positions, triangles: q.triangles.slice(), assembled: [pl.deg, from[0], from[1], pl.key[0], pl.key[1], p.thickness] });
+      parts.push({ name: `${pl.name} art${j ? ` ${j + 1}` : ""}`, printGroup: "art", color: q.color, positions, triangles: q.triangles.slice(), assembled: [pl.deg, from[0], from[1], pl.key[0], pl.key[1], p.thickness] });
     });
   }
   return { parts, count, pictures: have };

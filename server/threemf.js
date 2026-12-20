@@ -133,7 +133,13 @@ function placements(parts, groups, box, perColor) {
   };
   const fitsAsIs = (ks) => { const [lo, hi] = extent(ks); return hi[0] - lo[0] <= BED.x - 2 * MARGIN && hi[1] - lo[1] <= BED.y - 2 * MARGIN; };
   const sets = [];
-  if (!perColor || groups.length < 2) sets.push(groups.map((_, k) => k));
+  // Pieces marked for separate printing (a belt's plates and its art, which may use another nozzle) never share a plate.
+  const marked = groups.some((g) => parts[g[0]].printGroup);
+  if (marked && !perColor) {
+    const byGroup = new Map();
+    groups.forEach((g, k) => { const key = parts[g[0]].printGroup || ""; byGroup.set(key, [...(byGroup.get(key) || []), k]); });
+    sets.push(...byGroup.values());
+  } else if (!perColor || groups.length < 2) sets.push(groups.map((_, k) => k));
   else {
     const byColor = new Map();
     groups.forEach((g, k) => { const key = [...new Set(g.flatMap((i) => slotsOf(parts[i])))].sort().join(); byColor.set(key, [...(byColor.get(key) || []), k]); });

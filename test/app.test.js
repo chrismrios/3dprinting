@@ -841,6 +841,12 @@ test("belt art: each plate's picture becomes keyed raised art in the belt's 4 co
   assert.ok(Math.abs(b.max[0] - b.min[0] - 60) < 1.5, `${b.max[0] - b.min[0]}`);
   const layout = printLayout(r.parts);
   assert.ok(layout.beds.length <= 4, `${layout.beds.length} build plates`);
+  // Plates and art never share a build plate (the art may print with the 0.2 nozzle).
+  for (const bed of layout.beds.keys()) assert.equal(new Set(layout.pieces.filter((pc) => pc.plate === bed).map((pc) => r.parts[pc.parts[0]].printGroup)).size, 1);
+  // Fitted art stays inside its plate; a width past the plate is allowed but noted.
+  assert.ok(!r.checks.some((c) => /reaches over the hinges/.test(c.text)));
+  const wide = buildBelt({ pieces: { "center plate": { widthMm: 230 } } }, { "center plate": pic(300, 200) });
+  assert.ok(wide.checks.some((c) => /center plate art is 2\d\d mm wide, \d+ mm more than its plate/.test(c.text)), wide.checks.map((c) => c.text).join("\n"));
   assert.equal(layout.pieces.length, 14);
   // Prompts: the big one and a side one, with sizes, shape and the palette by name.
   const big = beltPrompt({ rules: "{role} | {theme} | {idea} | {shape} | {palette} | {letters}", theme: "the Gridiron Gods league", idea: "", center: true, widthMm: 192, heightMm: 132, palette: ["#C9A227", "#111111", "#FFFFFF", "#C8102E"] });

@@ -646,6 +646,7 @@ const ADJUST = {
     ["sideHeight", "Height by the center (mm)", { min: 30, max: 200 }], ["endHeight", "Height at the ends (mm)", { min: 25, max: 200 }],
     ["sweep", "Sweep (mm)", { min: 0, max: 80 }], ["scallop", "Edge bulge (mm)", { min: 0, max: 12, step: 0.5 }],
     ["thickness", "Thickness (mm)", { min: 5, max: 10, step: 0.5 }], ["strapMm", "Strap width (mm)", { min: 0, max: 50 }],
+    ["artNozzle", "Art nozzle", [["0.4", "0.4 mm"], ["0.2", "0.2 mm (finer detail)"]]],
   ],
   sculpt: (painted) => [
     ["heightMm", "Height (mm)", { min: 10, max: 250 }],
@@ -859,7 +860,7 @@ function loadIntoForm(project, v) {
     set("#beltLength", p.lengthMm); set("#beltSides", p.sidePlates); set("#beltCW", p.centerWidth); set("#beltCH", p.centerHeight);
     set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#c9a227").toLowerCase());
     set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
-    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same");
+    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4");
     (p.palette || []).forEach((c, i) => set(`#beltPal${i + 1}`, c.toLowerCase()));
     for (const k of Object.keys(beltPieces)) delete beltPieces[k];
     for (const [slot, q] of Object.entries(p.pieces || {})) beltPieces[slot] = { idea: q.idea || "", widthMm: q.widthMm || "", style: q.style || "auto" };
@@ -920,7 +921,7 @@ async function formJob(asNew) {
       lengthMm: v("#beltLength"), sidePlates: v("#beltSides"), centerWidth: v("#beltCW"), centerHeight: v("#beltCH"), centerShape: $("#beltShape").value,
       hinge: $("#beltHinge").value, art: $("#beltArt").value, color: $("#beltColor").value, sideHeight: v("#beltSideH"), endHeight: v("#beltEndH"),
       sweep: v("#beltSweep"), scallop: v("#beltScallop"), thickness: v("#beltT"), strapMm: v("#beltStrap"),
-      theme: $("#beltTheme").value, palette: beltPalette().slice(1), artSides: $("#beltSides2").value,
+      theme: $("#beltTheme").value, palette: beltPalette().slice(1), artSides: $("#beltSides2").value, artNozzle: $("#beltArtNozzle").value,
       pieces: Object.fromEntries(beltSlots().map((slot) => { const p = beltPieces[slot] || {}; return [slot, { idea: p.idea || "", widthMm: +p.widthMm || 0, style: p.style || "auto" }]; })),
     } });
     // New pictures go up (made smaller, as raised art does); a removed one is null; kept ones stay on the PC.

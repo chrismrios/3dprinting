@@ -97,7 +97,10 @@ key, wider at the bottom, and its own **art slot** on the form: give the belt a 
 rules are in `prompts/belt.md`), then drop Gemini's picture on the slot. Each picture becomes raised art (Flat, Key
 parts stand out or Raised) as big as fits its plate, or the width you give, with a pocket that drops over the key
 centred and the right way up. Every piece keeps to the plate color plus the 3 art colors, so the belt fits the AMS.
-Side plates can share one picture per pair or have their own. The 3D view shows it **Laid out**, **Assembled**
+Side plates can share one picture per pair or have their own. **Art nozzle 0.2** keeps detail down to 0.2 mm
+(0.35 at 0.4); the art always gets build plates of its own after the belt plates, so print the plates at 0.4, then
+switch the model to 0.2 and print the art plates. Art wider than its plate is allowed but noted: it reaches over
+the hinges, so the belt won't bend there. The 3D view shows it **Laid out**, **Assembled**
 (hinged together, art on its keys) or on its **Print plates**, packed onto as few build plates as it takes. Strap
 slots in the end plates take a strap. A single art piece can also be made on its own as Raised art with **Belt key
 pocket** on.

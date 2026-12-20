@@ -5,7 +5,8 @@ import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
 import { keyPocket, KEY_BASE } from "./beltkey.js";
 
-const MIN_FEATURE_MM = 0.35; // narrower than this will not print with a 0.4 mm nozzle
+// Narrower than this will not print: 0.35 mm with the 0.4 mm nozzle, 0.2 mm with the 0.2 mm nozzle.
+const MIN_FEATURE = { "0.4": 0.35, "0.2": 0.2 };
 const MAX_SIDE = 1200;
 
 /** The image's main colors: the most common color bins that differ clearly, refined by k-means. */
@@ -217,6 +218,7 @@ export const RELIEF_PARAMS = {
   magnetDepth: "magnet pocket depth in mm",
   magnetCount: "how many magnet pockets, 1-6, spread evenly (2 or more hold larger pieces straight)",
   colors: "maximum colors, 1-4",
+  nozzle: '"0.4" or "0.2": the nozzle it will print with; 0.2 keeps detail down to 0.2 mm instead of 0.35',
   beltKey: "true to cut a Belt maker key pocket in the back, centred, so the piece sits centred and straight on a belt plate's key",
   removeBackground: "true to cut away the plain background around the artwork",
 };
@@ -244,6 +246,7 @@ export function reliefParams(opts = {}) {
     colors: Math.round(clamp(opts.colors, 1, MAX_FILAMENTS, MAX_FILAMENTS)),
     removeBackground: opts.removeBackground ?? opts.removeWhite ?? true,
     beltKey: opts.beltKey === true || opts.beltKey === "true",
+    nozzle: String(opts.nozzle) === "0.2" ? "0.2" : "0.4",
   };
 }
 
@@ -315,6 +318,7 @@ export function buildRelief(image, input) {
   let hole = null; // its center, in cells
   if (holeDia > 0 && hang === "inside") hole = punchHole(labels, w, h, cell, holeDia, holeX, notes);
 
+  const MIN_FEATURE_MM = MIN_FEATURE[opts.nozzle];
   const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
   // Soft-edge colors go first, so only real lines are thickened.
   removeFringes(labels, w, h, colors.length);
