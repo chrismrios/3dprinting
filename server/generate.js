@@ -9,6 +9,7 @@ import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
 import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet, tripoViews, photoPaints } from "./sculpt.js";
 import * as store from "./store.js";
+import { buildSculpted, estimateDepth, sculptedParams, SCULPTED_PARAMS } from "./sculpted.js";
 
 const SYSTEM = readFileSync(new URL("../prompts/system.md", import.meta.url), "utf8");
 const MAX_ATTEMPTS = 4;
@@ -164,6 +165,7 @@ async function relief(job, emit, signal) {
   const image = job.relief?.image || (job.update && job.projectId ? store.source(job.projectId, job.n)?.image : null)
     || (job.from?.projectId ? store.source(job.from.projectId, job.from.n)?.image : null); // Save as new model, same picture
   if (!image) throw new Error("choose a picture first");
+  if (job.relief?.type === "sculpted") return sculpted(job, image, emit, signal);
   let params = reliefParams(job.relief), summary = "";
   if (job.prompt?.trim()) {
     emit({ type: "status", text: "Claude is choosing the settings…" });
@@ -174,6 +176,23 @@ async function relief(job, emit, signal) {
   emit({ type: "status", text: "Tracing the picture…" });
   const built = buildRelief(image, params);
   const v = save(job, { ...built, summary, source: { image } }, "art");
+  emit({ type: "done", projectId: v.projectId, n: v.n });
+}
+
+/** Sculpted plaque: depth estimated on this PC (kept with the model, so setting changes rebuild in seconds). */
+async function sculpted(job, image, emit, signal) {
+  let params = sculptedParams(job.relief), summary = "";
+  if (job.prompt?.trim()) {
+    emit({ type: "status", text: "Claude is choosing the settings…" });
+    const r = await askSettings({ what: "a one-color sculpted relief plaque carved from a picture", schema: SCULPTED_PARAMS, current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
+    if (r.changes) params = sculptedParams({ ...params, ...r.changes });
+    summary = r.text;
+  }
+  const old = job.update && job.projectId ? store.source(job.projectId, job.n) : null;
+  const depth = old?.depth && old.image === image ? old.depth : await estimateDepth(image, (text) => emit({ type: "status", text }));
+  emit({ type: "status", text: "Carving the plaque…" });
+  const built = buildSculpted(image, depth, params);
+  const v = save(job, { ...built, summary, source: { image, depth } }, "art");
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 
@@ -237,12 +256,13 @@ async function tune(job, emit) {
   if (!art && meta.mode !== "sculpt") throw new Error("only raised art and figures have quick settings");
   const src = store.source(projectId, n);
   if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
-  const allowed = Object.keys(art ? RELIEF_PARAMS : SCULPT_PARAMS);
+  const carved = art && meta.params?.type === "sculpted";
+  const allowed = Object.keys(carved ? SCULPTED_PARAMS : art ? RELIEF_PARAMS : SCULPT_PARAMS);
   const changes = Object.fromEntries(Object.entries(job.changes || {}).filter(([k]) => allowed.includes(k)));
   if (!Object.keys(changes).length) throw new Error("nothing to change");
   if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
   emit({ type: "status", text: "Rebuilding…" });
-  const built = await (art ? buildRelief(src.image, { ...meta.params, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
+  const built = await (carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...changes }) : art ? buildRelief(src.image, { ...meta.params, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
   store.replaceVersion(projectId, n, { summary: meta.summary, checks: built.checks }, { parts: built.parts, png: built.png, params: built.params });
   emit({ type: "done", projectId, n: +n, changed: true });
 }
@@ -258,10 +278,10 @@ async function chat(job, emit, signal) {
   let reply, result = null;
 
   if (meta.mode === "relief" || meta.mode === "sculpt") {
-    const art = meta.mode === "relief";
+    const art = meta.mode === "relief", carved = art && meta.params?.type === "sculpted";
     const r = await askSettings({
-      what: art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
-      schema: art ? artSchema() : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
+      what: carved ? "a one-color sculpted relief plaque carved from a picture" : art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
+      schema: carved ? SCULPTED_PARAMS : art ? artSchema() : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
       images: [...images, ...attached], model: job.model, emit, signal,
     });
     reply = r.text;
@@ -271,7 +291,7 @@ async function chat(job, emit, signal) {
       // Figures made before photo color matching: match them to their photos now.
       if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
       emit({ type: "status", text: "Rebuilding…" });
-      const built = art ? buildRelief(src.image, { ...meta.params, ...r.changes }) : buildSculpt(src, { ...meta.params, ...r.changes });
+      const built = carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...r.changes }) : art ? buildRelief(src.image, { ...meta.params, ...r.changes }) : buildSculpt(src, { ...meta.params, ...r.changes });
       result = { ...built, summary: meta.summary };
     }
   } else {

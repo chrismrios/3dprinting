@@ -3,11 +3,12 @@
 import earcut from "earcut";
 import { MeshoptSimplifier } from "meshoptimizer";
 import { decodeImage, sample, pointGrid, reduceColors, photoPaints, smoothBorders } from "./paint.js";
-import { isSolid, ensureSolid } from "./solid.js";
+import { isSolid, ensureSolid, keepAbove } from "./solid.js";
 export { photoPaints };
 import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
+import { keyhole } from "./sculpted.js";
 
 await MeshoptSimplifier.ready;
 
@@ -130,9 +131,11 @@ export const SCULPT_PARAMS = {
   rotateX: "tilt forward/back in degrees (-180..180), applied after standing it up",
   rotateY: "tilt sideways in degrees",
   rotateZ: "turn around the vertical axis in degrees",
-  baseCutMm: "slice this much off the bottom to make a flat base, 0-30 (0.5-3 typical)",
+  baseCutMm: "slice this much off the bottom to make a flat base, 0-30 (0.5-3 typical); with plaque, how much more to trim off the back after the made-up part is cut away (to make it thinner)",
   color: "color of the figure as #rrggbb when it is printed in one color",
   colors: "how many AMS colors to paint from the model's own colors, 1-4 (only for models generated with color; 1 = plain)",
+  plaque: '"off" (a standing figure), "front" (a plaque or wall art: laid face up, the made-up back cut flat, sized by its longest side) or "flip" (the same, if "front" put the wrong side up)',
+  hangSlot: "with plaque: true for a keyhole slot on the back, to hang it on a nail like a picture frame",
   symmetry: '"off", "a" or "b": mirror one half of the figure onto the other so it is perfectly symmetrical; "a" and "b" keep opposite halves, so try the other one if the kept half is the worse side',
 };
 export function sculptParams(p = {}) {
@@ -144,6 +147,8 @@ export function sculptParams(p = {}) {
     color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : "#d8d8d8",
     colors: Math.round(num(p.colors, 1, 4, 1)),
     symmetry: ["a", "b"].includes(p.symmetry) ? p.symmetry : "off",
+    plaque: ["front", "flip"].includes(p.plaque) ? p.plaque : "off",
+    hangSlot: p.hangSlot !== false && p.hangSlot !== "false",
   };
 }
 
@@ -256,6 +261,117 @@ function rotate(P, axis, deg) {
   }
 }
 
+// ---------- plaques ----------
+
+/** Rows of the rotation that lays a plaque face up: its thin direction becomes z, the carved side up, and its upright
+ *  direction becomes y (the top of the plaque at the back of the bed). The carved side is the one whose surface varies
+ *  most in height; a made-up back is flatter, or hollow. */
+function plaqueTurn(P, T, flip) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < P.length; v++) { const k = v % 3; lo[k] = Math.min(lo[k], P[v]); hi[k] = Math.max(hi[k], P[v]); }
+  const size = [0, 1, 2].map((k) => hi[k] - lo[k]);
+  const t = size.indexOf(Math.min(...size)), u = t === 2 ? 1 : 2, r = 3 - t - u;
+  // Each side's surface seen straight on, from every triangle (a flat back is a few big ones, with no points inside).
+  const n = 160, { high: near, low: far } = heightFields(P, T, r, u, t, lo, size, n);
+  // Fine detail: how far each cell's height differs from its neighbors' average (a recessed panel is one big, smooth
+  // change; carving is many small ones).
+  const detail = (a) => { let sum = 0, cnt = 0; for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const k = j * n + i, nb = [a[k - 1], a[k + 1], a[k - n], a[k + n]]; if (!Number.isFinite(a[k]) || !nb.every(Number.isFinite)) continue; sum += Math.abs(a[k] - nb.reduce((x, y) => x + y) / 4); cnt++; } return cnt ? sum / cnt : 0; };
+  let s = detail(near) >= detail(far) ? 1 : -1;
+  if (flip) s = -s;
+  const unit = (k, m = 1) => [0, 1, 2].map((q) => (q === k ? m : 0));
+  const ey = unit(u), ez = unit(t, s), ex = [ey[1] * ez[2] - ey[2] * ez[1], ey[2] * ez[0] - ey[0] * ez[2], ey[0] * ez[1] - ey[1] * ez[0]];
+  return [ex, ey, ez];
+}
+
+/** Over an n × n grid across axes a and b, the highest and lowest surface along axis c, from every triangle. */
+function heightFields(P, T, a, b, c, lo, size, n) {
+  const high = new Float64Array(n * n).fill(-Infinity), low = new Float64Array(n * n).fill(Infinity);
+  const sa = n / (size[a] || 1), sb = n / (size[b] || 1);
+  for (let t = 0; t < T.length; t += 3) {
+    const v = [T[t], T[t + 1], T[t + 2]].map((q) => [(P[q * 3 + a] - lo[a]) * sa, (P[q * 3 + b] - lo[b]) * sb, P[q * 3 + c]]);
+    const x0 = Math.max(0, Math.floor(Math.min(v[0][0], v[1][0], v[2][0]))), x1 = Math.min(n - 1, Math.ceil(Math.max(v[0][0], v[1][0], v[2][0])));
+    const y0 = Math.max(0, Math.floor(Math.min(v[0][1], v[1][1], v[2][1]))), y1 = Math.min(n - 1, Math.ceil(Math.max(v[0][1], v[1][1], v[2][1])));
+    const d = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+    if (!d) continue;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const l1 = ((v[1][0] - px) * (v[2][1] - py) - (v[2][0] - px) * (v[1][1] - py)) / d, l2 = ((v[2][0] - px) * (v[0][1] - py) - (v[0][0] - px) * (v[2][1] - py)) / d, l3 = 1 - l1 - l2;
+        if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+        const z = l1 * v[0][2] + l2 * v[1][2] + l3 * v[2][2], k = y * n + x;
+        if (z > high[k]) high[k] = z;
+        if (z < low[k]) low[k] = z;
+      }
+  }
+  return { high, low };
+}
+
+/** Where to cut a face-up plaque's back: the height below which, inside the outline (its rim left out), all but a
+ *  few spots are solid. */
+function backCut({ positions: P, triangles: T }) {
+  const b = bounds([{ positions: P }]), c = Math.max(0.5, Math.max(b.size[0], b.size[1]) / 300);
+  const w = Math.ceil(b.size[0] / c) + 1, h = Math.ceil(b.size[1] / c) + 1, low = new Float64Array(w * h).fill(Infinity), high = new Float64Array(w * h).fill(-Infinity);
+  // The lowest surface over each cell, from every triangle that covers it (big flat triangles included).
+  for (let t = 0; t < T.length; t += 3) {
+    const v = [T[t], T[t + 1], T[t + 2]].map((q) => [(P[q * 3] - b.min[0]) / c, (P[q * 3 + 1] - b.min[1]) / c, P[q * 3 + 2]]);
+    const x0 = Math.max(0, Math.floor(Math.min(v[0][0], v[1][0], v[2][0]))), x1 = Math.min(w - 1, Math.ceil(Math.max(v[0][0], v[1][0], v[2][0])));
+    const y0 = Math.max(0, Math.floor(Math.min(v[0][1], v[1][1], v[2][1]))), y1 = Math.min(h - 1, Math.ceil(Math.max(v[0][1], v[1][1], v[2][1])));
+    const d = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+    if (!d) continue;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const l1 = ((v[1][0] - px) * (v[2][1] - py) - (v[2][0] - px) * (v[1][1] - py)) / d, l2 = ((v[2][0] - px) * (v[0][1] - py) - (v[0][0] - px) * (v[2][1] - py)) / d, l3 = 1 - l1 - l2;
+        if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+        const z = l1 * v[0][2] + l2 * v[1][2] + l3 * v[2][2], k = y * w + x;
+        if (z < low[k]) low[k] = z;
+        if (z > high[k]) high[k] = z;
+      }
+  }
+  // Inside cells: covered, with everything within 3 mm covered too, so the bevelled rim does not count.
+  const r = Math.max(1, Math.round(3 / c)), lows = [], highs = [];
+  for (let y = r; y < h - r; y++)
+    for (let x = r; x < w - r; x++) {
+      if (!Number.isFinite(low[y * w + x])) continue;
+      if ([[-r, 0], [r, 0], [0, -r], [0, r], [-r, -r], [r, r], [-r, r], [r, -r]].every(([dx, dy]) => Number.isFinite(low[(y + dy) * w + x + dx]))) { lows.push(low[y * w + x]); highs.push(high[y * w + x]); }
+    }
+  lows.sort((a, b2) => a - b2);
+  const thick = b.max[2] - b.min[2];
+  // Never more than 60% of the thickness: what is left in front of the cut is the carving.
+  const z = Math.min(lows.length ? lows[Math.floor(lows.length * 0.95)] : b.min[2], b.min[2] + thick * 0.6) + 0.2;
+  // The front's deepest spots (the carving's background wall): trimming may go no closer than 2 mm below them.
+  highs.sort((a, b2) => a - b2);
+  const floor = highs.length ? highs[Math.floor(highs.length * 0.01)] - 2 : z;
+  return { z, removed: z - b.min[2], left: b.max[2] - z, room: Math.max(0, floor - z) };
+}
+
+/** The keyhole slot cut into a face-up plaque's back, from its top surface's heights. */
+function hangPlaque(part, notes) {
+  const b = bounds([part]), P = part.positions.slice();
+  for (let v = 0; v < P.length; v += 3) { P[v] -= b.min[0]; P[v + 1] -= b.min[1]; P[v + 2] -= b.min[2]; }
+  const cell = 0.5, gw = Math.ceil(b.size[0] / cell), gh = Math.ceil(b.size[1] / cell), Z = new Float32Array(gw * gh), mask = new Uint8Array(gw * gh);
+  const T = part.triangles;
+  for (let t = 0; t < T.length; t += 3) {
+    // Grid row 0 is the plaque's top (largest y), as the keyhole expects.
+    const v = [T[t], T[t + 1], T[t + 2]].map((q) => [P[q * 3] / cell, gh - P[q * 3 + 1] / cell, P[q * 3 + 2]]);
+    const x0 = Math.max(0, Math.floor(Math.min(v[0][0], v[1][0], v[2][0]))), x1 = Math.min(gw - 1, Math.ceil(Math.max(v[0][0], v[1][0], v[2][0])));
+    const y0 = Math.max(0, Math.floor(Math.min(v[0][1], v[1][1], v[2][1]))), y1 = Math.min(gh - 1, Math.ceil(Math.max(v[0][1], v[1][1], v[2][1])));
+    const d = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[2][0] - v[0][0]) * (v[1][1] - v[0][1]);
+    if (!d) continue;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const l1 = ((v[1][0] - px) * (v[2][1] - py) - (v[2][0] - px) * (v[1][1] - py)) / d, l2 = ((v[2][0] - px) * (v[0][1] - py) - (v[0][0] - px) * (v[2][1] - py)) / d, l3 = 1 - l1 - l2;
+        if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+        const z = l1 * v[0][2] + l2 * v[1][2] + l3 * v[2][2], k = y * gw + x;
+        if (z > Z[k]) Z[k] = z;
+        mask[k] = 1;
+      }
+  }
+  const [out] = keyhole([{ ...part, positions: P }], Z, mask, gw, gh, cell, notes);
+  return out;
+}
+
 // ---------- symmetry ----------
 
 /** The upright mirror plane a figure is most nearly symmetric about: { n, c, error } with n·p = c on the plane
@@ -334,8 +450,12 @@ export function buildSculpt(src, input) {
   if (params.colors > 1 && !src.colors) notes.push({ level: "warn", text: src.colorNote || "This model was made without color, so it prints in one color. To color it, generate it again with Color on" });
   // The model's own colors sit on its original vertices; they are moved exactly as the mesh is.
   const CP = paint ? Float64Array.from(src.positions) : null;
+  const yUp = (P) => { if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; } };
+  let turn = null;
+  if (params.plaque !== "off") { const Q = Float64Array.from(mesh.positions); yUp(Q); turn = plaqueTurn(Q, mesh.triangles, params.plaque === "flip"); }
   const place = (P) => {
-    if (src.yUp) for (let v = 0; v < P.length; v += 3) { const y = P[v + 1]; P[v + 1] = -P[v + 2]; P[v + 2] = y; }
+    yUp(P);
+    if (turn) for (let v = 0; v < P.length; v += 3) { const p = [P[v], P[v + 1], P[v + 2]]; for (let k = 0; k < 3; k++) P[v + k] = p[0] * turn[k][0] + p[1] * turn[k][1] + p[2] * turn[k][2]; }
     rotate(P, "x", params.rotateX);
     rotate(P, "y", params.rotateY);
     rotate(P, "z", params.rotateZ);
@@ -352,8 +472,10 @@ export function buildSculpt(src, input) {
   const b = bounds([mesh]);
   if (!(b.size[2] > 0)) throw new Error("the model is flat or empty");
   // Height sets the size, but never past the build plate: a flat shape (a badge, a lying animal) would balloon sideways.
-  const fit = Math.min(params.heightMm / b.size[2], 250 / Math.max(b.size[0], b.size[1]));
-  if (fit < params.heightMm / b.size[2] - 1e-9) {
+  // A plaque is sized by its longest side; a figure by its height.
+  const along = turn ? Math.max(b.size[0], b.size[1]) : b.size[2];
+  const fit = Math.min(params.heightMm / along, 250 / Math.max(b.size[0], b.size[1]));
+  if (!turn && fit < params.heightMm / b.size[2] - 1e-9) {
     const h = Math.round(b.size[2] * fit * 10) / 10;
     params.heightMm = h;
     notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. If it should stand up, ask Claude in the chat to stand it up` });
@@ -370,13 +492,20 @@ export function buildSculpt(src, input) {
     return isSolid(small) ? small : r.mesh;
   };
   mesh = solid(mesh);
-  if (params.baseCutMm > 0) {
+  if (turn) {
+    // The made-up back goes: cut where the plaque is solid right across, so the back is flat with the front intact.
+    const cut = backCut(mesh), extra = Math.min(params.baseCutMm, cut.room);
+    cut.z += extra; cut.removed += extra; cut.left -= extra;
+    mesh = keepAbove(mesh, cut.z);
+    notes.push({ level: "ok", text: `Laid face up as a plaque: the made-up back was cut flat, ${cut.removed.toFixed(1)} mm of it, leaving it ${cut.left.toFixed(1)} mm thick. If the wrong side is up, set Lay flat to the other side` });
+  } else if (params.baseCutMm > 0) {
     const z0 = bounds([mesh]).min[2];
     mesh = cutBelow(mesh, z0 + params.baseCutMm).mesh;
     notes.push({ level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` });
     if (!isSolid(mesh)) mesh = solid(mesh);
   }
-  const part = { name: "figure", slot: 1, color: params.color, supports: true, ...mesh };
+  let part = { name: "figure", slot: 1, color: params.color, supports: !turn, ...mesh };
+  if (turn && params.hangSlot) part = hangPlaque(part, notes);
   const before = bounds([part]).min;
   seat([part]);
   if (CP) {

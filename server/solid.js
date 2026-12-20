@@ -142,3 +142,8 @@ export function ensureSolid(mesh, { detail = 300, minVoxel = 0.25 } = {}) {
   if (!isSolid(rebuilt)) throw new Error("could not make the model watertight");
   return { mesh: rebuilt, rebuilt: true, voxel };
 }
+
+/** Everything of a closed solid above the plane z, closed with a flat face there (exact, so it stays closed). */
+export function keepAbove(mesh, z) {
+  return fromManifold(toManifold(mesh).trimByPlane([0, 0, 1], z));
+}

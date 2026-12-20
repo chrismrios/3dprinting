@@ -36,7 +36,7 @@ function palette(pixels, k) {
 }
 
 /** Marks the background: transparency, plus (optionally) the uniform color around the edge, flood-filled inwards. */
-function findBackground(rgba, w, h, removeBackground, notes) {
+export function findBackground(rgba, w, h, removeBackground, notes) {
   const px = (i) => [rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]];
   const bg = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) if (rgba[i * 4 + 3] < 128) bg[i] = 1;

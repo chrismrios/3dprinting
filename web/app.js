@@ -534,10 +534,19 @@ function scriptKnobs(script) {
 }
 function showAdjust(v, parts) {
   const design = !!v.hasScript, script = $("#script").value;
-  const fields = design ? scriptKnobs(script) : ADJUST[v.mode]?.(parts.some((p) => p.paint)) || [];
+  sculpted: () => [
+    ["widthMm", "Width (mm)", { min: 30, max: 250 }], ["depthMm", "Carving depth (mm)", { min: 1, max: 30, step: 0.5 }],
+    ["cliffs", "Soften drops", [["0", "Keep (deepest, sharp edges)"], ["0.3", "Light"], ["0.6", "Medium (rounded)"], ["1", "Strong"], ["1.5", "Strongest (flattest)"]]],
+    ["pop", "Pop", [["0", "None (as estimated)"], ["0.75", "Light"], ["1.5", "Bold"], ["2.25", "Bolder"], ["3", "Strongest"]]],
+    ["baseMm", "Back thickness (mm)", { min: 1, max: 10, step: 0.5 }], ["detail", "Fine detail", [["0", "None"], ["0.3", "Light"], ["0.6", "Medium"], ["1", "Normal"], ["1.5", "Strong"], ["2", "Strongest"]]],
+    ["smooth", "Smoothing", [["0", "None"], ["1", "Light"], ["2", "Medium"], ["3", "Strong"]]], ["hangSlot", "Hang", [["true", "Keyhole for a nail"], ["false", "None"]]],
+  ],
+  const fields = design ? scriptKnobs(script) : ADJUST[v.params?.type === "sculpted" ? "sculpted" : v.mode]?.(parts.some((p) => p.paint)) || [];
   $("#adjust").hidden = !fields.length;
   $("#adjustFields").replaceChildren(...fields.map(([key, label, opts, value]) => {
+    ["plaque", "Lay flat", [["off", "No (standing figure)"], ["front", "Plaque: face up, flat back"], ["flip", "Plaque: other side up"]]],
     if (key === "magnet") {
+    ["hangSlot", "Hang (plaques)", [["true", "Keyhole for a nail"], ["false", "None"]]],
       // One menu for both pocket numbers: none, the user's magnets, or the size this model has now.
       const m = mine(), dia = +(v.params?.magnetDia || 0), depth = +(v.params?.magnetDepth || 0);
       const choices = [["0:0", "None"], [`${m.dia}:${+(m.thick + 0.2).toFixed(1)}`, `My magnets (${m.dia} × ${m.thick} mm)`]];
@@ -564,6 +573,8 @@ function showAdjust(v, parts) {
     const min = +(0.4 - (v.params.colorMm || 1)).toFixed(1);
     $("#adjustFields").append(el("p", { className: "muted heightsHead", textContent: `Color heights (mm): + stands up, - sinks in (down to ${min} with this color layer)` }),
       ...heights.map(([c, h]) => {
+    if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
+    if (key === "plaque") value = v.params?.plaque || "off";
         const input = el("input", { type: "number", step: 0.2, min, max: 10, value: String(h) });
         input.dataset.key = "height"; input.dataset.color = c; input.dataset.was = input.value;
         return el("label", {}, el("span", { className: "lab" }, el("span", { className: "dot", style: `background:${c}` }), ` ${c}`), input);
@@ -585,7 +596,7 @@ $("#adjustBtn").onclick = guard(async () => {
       if (i.dataset.key === "magnet") { const [dia, depth] = i.value.split(":").map(Number); Object.assign(changes, { magnetDia: dia, ...(dia && { magnetDepth: depth, magnetCount: +$('#adjustFields [data-key="magnetCount"]').value || 1 }) }); }
       else if (i.dataset.key === "height") Object.assign(changes, { style: "custom", heights: Object.fromEntries([...$("#adjustFields").querySelectorAll('[data-key="height"]')].map((h) => [h.dataset.color, +h.value])) });
       else if (i.dataset.key === "hangLoop") Object.assign(changes, i.value === "none" ? { holeDia: 0 } : { hang: i.value, holeDia: +$('#adjustFields [data-key="holeDia"]').value || 5 });
-      else changes[i.dataset.key] = i.tagName === "SELECT" && /^\d+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
+      else changes[i.dataset.key] = i.tagName === "SELECT" && /^[\d.]+$/.test(i.value) ? +i.value : i.tagName === "SELECT" ? i.value : +i.value;
     }
     job = { mode: "tune", projectId: state.project.id, n: v.n, changes };
   }
