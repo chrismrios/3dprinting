@@ -316,7 +316,7 @@ function applyDefaults() {
   if (!d) return;
   const set = (id, v) => { const e = $(id); if (e.type === "checkbox") e.checked = !!v; else e.value = v; };
   set("#model", d.model); set("#reviews", d.reviews); set("#bColors", d.maxColors ? String(d.maxColors) : ""); set("#glue", d.glue);
-  set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
+  set("#widthMm", d.artWidth); set("#backing", d.artShape); set("#colors", String(d.artColors)); set("#artNozzle", d.nozzle || "0.4"); set("#hang", d.artHang); set("#holeDia", d.artHole); set("#holeX", 0); showHang(); showThick();
   $("#magnetChoice").value = d.artMagnet ? "mine" : "none"; set("#magnetCount", String(d.artMagnetCount || 1)); showMagnetChoice();
   set("#style", d.artTop || "flat"); $("#faceDown").checked = !!d.artFaceDown; state.formHeights = null;
   if (state.settings.engines?.[d.engine]) set("#engine", d.engine);
@@ -636,6 +636,12 @@ for (const b of document.querySelectorAll("#nozzleBox [data-nozzle]")) b.onclick
   const meta = await api(`projects/${state.project.id}/v/${v.n}/nozzle`, "PUT", { nozzle: b.dataset.nozzle });
   Object.assign(v, { nozzle: meta.nozzle });
   showNozzle(v);
+  // Raised art keeps detail down to what the nozzle prints, so it is traced again for the new one.
+  if (v.mode === "relief" && v.params?.type !== "sculpted" && v.params?.nozzle !== meta.nozzle) {
+    const done = await run({ mode: "tune", projectId: state.project.id, n: v.n, changes: { nozzle: meta.nozzle } });
+    await openProject(done.projectId, done.n);
+    return toast(`Set for the ${meta.nozzle} mm nozzle and redrawn for its detail: swap it on the printer to match`);
+  }
   toast(`Set for the ${meta.nozzle} mm nozzle: swap it on the printer to match`);
   await slice(v, true); // new layer height, new print time
 });
@@ -877,7 +883,7 @@ function loadIntoForm(project, v) {
   if (project.kind === "design") $("#prompt").value = v.prompt || "";
   if (project.kind === "art") {
     $("#prompt").value = "";
-    set("#widthMm", p.widthMm); set("#backing", p.backing); set("#style", p.style); set("#colors", p.colors); set("#marginMm", p.marginMm);
+    set("#widthMm", p.widthMm); set("#backing", p.backing); set("#style", p.style); set("#colors", p.colors); set("#artNozzle", v.nozzle || p.nozzle || "0.4"); set("#marginMm", p.marginMm);
     set("#baseMm", p.baseMm); set("#colorMm", p.colorMm); set("#removeBackground", p.removeBackground); $("#faceDown").checked = !!p.faceDown;
     $('#style option[value="custom"]').hidden = p.style !== "custom"; state.formHeights = p.style === "custom" ? p.heights : null;
     setMagnet(+(p.magnetDia || 0), p.magnetDepth); set("#magnetCount", String(p.magnetCount || 1));
@@ -927,8 +933,8 @@ async function formJob(asNew) {
     const v = (id) => $(id).value, file = state.pics[0]?.file;
     let image = null, images = [];
     if (file) {
-      const canvas = await fileToCanvas(file, 1000), { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
-      image = { width: canvas.width, height: canvas.height, rgba: base64(data) };
+      // Full detail (up to 2048 px), sent as PNG: a quarter of the raw pixels' size over the phone link.
+      image = { png: (await fileToCanvas(file, 2048)).toDataURL("image/png").split(",")[1] };
       if ($("#prompt").value.trim()) images = [await asImage(file, 800)];
     }
     Object.assign(job, {
@@ -936,7 +942,7 @@ async function formJob(asNew) {
       relief: {
         ...(image && { image }),
         widthMm: v("#widthMm"), backing: v("#backing"), style: v("#style"), marginMm: v("#marginMm"), baseMm: v("#baseMm"), colorMm: v("#colorMm"),
-        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), removeBackground: $("#removeBackground").checked, faceDown: $("#faceDown").checked, beltKey: $("#beltKey").checked,
+        magnetDia: v("#magnetDia"), magnetDepth: v("#magnetDepth"), magnetCount: v("#magnetCount"), colors: v("#colors"), nozzle: v("#artNozzle"), removeBackground: $("#removeBackground").checked, faceDown: $("#faceDown").checked, beltKey: $("#beltKey").checked,
         ...(v("#style") === "custom" && state.formHeights && { heights: state.formHeights }),
         holeDia: v("#hang") === "none" ? 0 : v("#holeDia"), hang: v("#hang") === "inside" ? "inside" : "tab", holeX: v("#holeX"),
       },

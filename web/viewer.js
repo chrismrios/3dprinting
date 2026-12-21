@@ -10,6 +10,7 @@ export function createViewer(host) {
   camera.up.set(0, 0, 1); // printer coordinates: Z up
   camera.position.set(220, -300, 220);
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.zoomToCursor = true; // zoom in on the detail under the pointer, not the middle of the view
   scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(1, -2, 3);

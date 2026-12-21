@@ -139,7 +139,7 @@ function save(job, result, kind, extra = {}) {
   }
   const projectId = job.projectId || store.createProject(job.name || job.prompt || "Untitled", kind).id;
   const v = store.addVersion(projectId, {
-    mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null,
+    mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null, ...(extra.nozzle && { nozzle: extra.nozzle }),
     summary: result.summary || "", checks: result.checks, engine: extra.engine || null, ...(extra.cost !== undefined && { cost: extra.cost }),
   }, { parts: result.parts, png: result.png, script: result.script, images: job.images, source: result.source, params: result.params });
   return { ...v, projectId };
@@ -164,11 +164,14 @@ async function design(job, emit, signal) {
 
 async function relief(job, emit, signal) {
   // Updating without a new picture rebuilds from the picture the model already has.
-  const image = job.relief?.image || (job.update && job.projectId ? store.source(job.projectId, job.n)?.image : null)
+  const sent = job.relief?.image?.png ? pngImage(job.relief.image.png) : job.relief?.image;
+  const image = sent || (job.update && job.projectId ? store.source(job.projectId, job.n)?.image : null)
     || (job.from?.projectId ? store.source(job.from.projectId, job.from.n)?.image : null); // Save as new model, same picture
   if (!image) throw new Error("choose a picture first");
   if (job.relief?.type === "sculpted") return sculpted(job, image, emit, signal);
-  let params = reliefParams(job.relief), summary = "";
+  // Detail follows the nozzle the model prints with: this version's, or for a new model the one on the printer.
+  const nozzle = job.relief?.nozzle ?? (job.update && job.projectId ? store.versionData(job.projectId, job.n)?.meta?.nozzle : store.publicSettings().defaults.nozzle) ?? "0.4";
+  let params = reliefParams({ ...job.relief, nozzle }), summary = "";
   if (job.prompt?.trim()) {
     emit({ type: "status", text: "Claude is choosing the settings…" });
     const r = await askSettings({ what: "a picture turned into raised or flat color artwork (coin, magnet, badge, keychain, sign)", schema: artSchema(), current: params, request: job.prompt, images: job.images || [], model: job.model, emit, signal });
@@ -177,7 +180,9 @@ async function relief(job, emit, signal) {
   }
   emit({ type: "status", text: "Tracing the picture…" });
   const built = buildRelief(image, params);
-  const v = save(job, { ...built, summary, source: { image } }, "art");
+  const v = save(job, { ...built, summary, source: { image } }, "art", { nozzle: params.nozzle });
+  // The print project follows the nozzle the art was drawn for.
+  if (v.nozzle !== params.nozzle) store.setNozzle(v.projectId, v.n, params.nozzle);
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 
@@ -299,7 +304,7 @@ async function tune(job, emit) {
   if (!Object.keys(changes).length) throw new Error("nothing to change");
   if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
   emit({ type: "status", text: "Rebuilding…" });
-  const built = await (carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...changes }) : art ? buildRelief(src.image, { ...meta.params, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
+  const built = await (carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...changes }) : art ? buildRelief(src.image, { ...meta.params, nozzle: meta.nozzle || meta.params?.nozzle, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
   store.replaceVersion(projectId, n, { summary: meta.summary, checks: built.checks }, { parts: built.parts, png: built.png, params: built.params });
   emit({ type: "done", projectId, n: +n, changed: true });
 }

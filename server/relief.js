@@ -209,6 +209,22 @@ function removeFringes(labels, w, h, colors) {
   }
 }
 
+/**
+ * Smoothed outlines round off the outermost corners by a fraction of a cell; stretch the piece back so it is
+ * exactly as wide and tall as its cells (the width asked for).
+ */
+function keepSize(parts, labels, w, h, cell) {
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let i = 0; i < w * h; i++) if (labels[i] !== OUT) { const x = i % w, y = (i - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return;
+  const want = [[x0 * cell, (x1 + 1) * cell], [(h - y1 - 1) * cell, (h - y0) * cell]], b = bounds(parts);
+  for (const k of [0, 1]) {
+    const has = [b.min[k], b.max[k]], f = (want[k][1] - want[k][0]) / (has[1] - has[0]);
+    if (!(Math.abs(f - 1) > 1e-9 && Math.abs(f - 1) < 0.05)) continue;
+    for (const p of parts) for (let i = k; i < p.positions.length; i += 3) p.positions[i] = want[k][0] + (p.positions[i] - has[0]) * f;
+  }
+}
+
 /** Two cells touching only at a corner would make a non-manifold point; bridge them. */
 function removeDiagonals(labels, w, h) {
   for (let pass = 0; pass < 100; pass++) {
@@ -312,7 +328,10 @@ export function buildRelief(image, input) {
       at.push(y * aw + x);
     }
   const colors = palette(pixels, opts.colors);
-  pixels.forEach((p, i) => { art[at[i]] = nearest(p, colors); });
+  // Each of the picture's own colors goes wholly to one filament. A shade about halfway between two filaments
+  // (skin between gold and white) would otherwise split pixel by pixel into speckles of both.
+  const fine = palette(pixels, opts.colors + 4), toFilament = fine.map((c) => nearest(c, colors));
+  pixels.forEach((p, i) => { art[at[i]] = toFilament[nearest(p, fine)]; });
   unblend(art, aw, ah, (x, y) => { const i = ((y + y0) * W0 + x + x0) * 4; return [rgba[i], rgba[i + 1], rgba[i + 2]]; }, colors);
   const outlineColor = mostCommon(edgeCells(art, aw, ah).map((i) => art[i]), colors.length);
 
@@ -403,6 +422,7 @@ export function buildRelief(image, input) {
     const parts = solids(traceBorders(labels, w, h, tolerance), settings, notes);
     if (tolerance === 0 || parts.every((p) => openEdges(p) === 0)) {
       assignFilaments(parts);
+      keepSize(parts, labels, w, h, cell);
       // Where the hang hole is once seated, for the viewer's drag handle (cells → mm, y up as in traceBorders).
       const pre = bounds(parts);
       seat(parts);

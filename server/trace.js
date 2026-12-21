@@ -22,6 +22,32 @@ function simplify(points, tol) {
 }
 
 /**
+ * Pixel stair steps → smooth curves: each point moves toward its neighbours' average, a few times over, but never
+ * more than `reach` cells from its own pixel corner. Below half a cell two borders a cell apart cannot cross, and
+ * every border is smoothed once and shared by both sides, so neighbouring colors still meet exactly. The ends of
+ * a chain (where three colors meet) stay put.
+ */
+function smooth(points, closed, reach) {
+  const n = points.length, home = points.map((p) => p.slice());
+  if (n < 3) return points;
+  let cur = points.map((p) => p.slice());
+  for (let it = 0; it < 12; it++) {
+    const next = cur.map((p) => p.slice());
+    for (let i = 0; i < n; i++) {
+      if (closed ? i === n - 1 : i === 0 || i === n - 1) continue; // a closed loop's last point is its first
+      const a = cur[i === 0 ? n - 2 : i - 1], b = cur[i === n - 1 ? 1 : i + 1], c = cur[i];
+      let x = (a[0] + 2 * c[0] + b[0]) / 4, y = (a[1] + 2 * c[1] + b[1]) / 4;
+      const dx = x - home[i][0], dy = y - home[i][1], d = Math.hypot(dx, dy);
+      if (d > reach) { x = home[i][0] + (dx * reach) / d; y = home[i][1] + (dy * reach) / d; }
+      next[i] = [x, y];
+    }
+    if (closed) next[n - 1] = next[0];
+    cur = next;
+  }
+  return cur;
+}
+
+/**
  * labels: Int32Array-like (w*h), OUT for empty. Corner-touching (diagonal) cells must already be removed.
  * Returns { loops(test) } where test(left, right) gives +1 / -1 / 0 for each border chain; loops come back
  * in grid units with y flipped (y up), outer loops counter-clockwise, holes clockwise.
@@ -63,17 +89,21 @@ export function traceBorders(labels, w, h, tolerance = 0.6) {
       const [a, b] = incident.get(cur);
       e = a === e ? b : a;
     }
-    // Simplify; a closed loop is split at its far point so both halves keep their ends.
-    const coords = pts.map(xy);
+    // Smooth, then simplify; a closed loop is split at its far point so both halves keep their ends.
+    const closed = pts[0] === pts.at(-1);
+    // Smoothing takes most of the tolerance and simplifying the rest, so no point ends up further than it.
+    const fit = tolerance > 0.2 ? 0.1 : tolerance;
+    const coords = tolerance > 0.2 ? smooth(pts.map(xy), closed, tolerance - fit) : pts.map(xy);
     let keep;
-    if (pts[0] === pts.at(-1)) {
+    if (closed) {
       let m = 1, best = -1;
       coords.forEach(([x, y], i) => { const d = (x - coords[0][0]) ** 2 + (y - coords[0][1]) ** 2; if (d > best) { best = d; m = i; } });
-      const k1 = simplify(coords.slice(0, m + 1), tolerance), k2 = simplify(coords.slice(m), tolerance);
+      const k1 = simplify(coords.slice(0, m + 1), fit), k2 = simplify(coords.slice(m), fit);
       keep = [...k1, ...k2.slice(1)];
       if (keep.filter(Boolean).length < 4) keep = simplify(coords, 0).map(() => 1);
-    } else keep = simplify(coords, tolerance);
-    chains.push({ pts: pts.filter((_, i) => keep[i]), left, right });
+    } else keep = simplify(coords, fit);
+    // Ends keep their corner ids (to join chains into loops); the points themselves may have moved.
+    chains.push({ pts: pts.filter((_, i) => keep[i]), xy: coords.filter((_, i) => keep[i]), left, right });
   };
   for (const c of fixed) for (const e of incident.get(c)) if (!used[e]) walk(c, e);
   for (let e = 0; e < c0s.length; e++) if (!used[e]) walk(c0s[e], e);
@@ -85,24 +115,24 @@ export function traceBorders(labels, w, h, tolerance = 0.6) {
       for (const ch of chains) {
         const dir = test(ch.left, ch.right);
         if (!dir) continue;
-        const pts = dir > 0 ? ch.pts : [...ch.pts].reverse();
-        const list = byStart.get(pts[0]);
-        if (list) list.push(pts); else byStart.set(pts[0], [pts]);
+        const ids = dir > 0 ? ch.pts : [...ch.pts].reverse(), at = dir > 0 ? ch.xy : [...ch.xy].reverse();
+        const piece = { start: ids[0], end: ids.at(-1), at };
+        const list = byStart.get(piece.start);
+        if (list) list.push(piece); else byStart.set(piece.start, [piece]);
       }
       const loops = [];
       for (const list of byStart.values())
         while (list.length) {
           let piece = list.pop();
-          const start = piece[0], loop = [];
+          const start = piece.start, loop = [];
           for (;;) {
-            loop.push(...piece.slice(0, -1));
-            const end = piece.at(-1);
-            if (end === start) break;
-            piece = byStart.get(end)?.pop();
+            loop.push(...piece.at.slice(0, -1));
+            if (piece.end === start) break;
+            piece = byStart.get(piece.end)?.pop();
             if (!piece) throw new Error("border tracing failed: open loop");
           }
           // Clockwise on screen becomes clockwise again after flipping y, so reverse to make outers CCW.
-          loops.push(loop.map((c) => { const [x, y] = xy(c); return [x, h - y]; }).reverse());
+          loops.push(loop.map(([x, y]) => [x, h - y]).reverse());
         }
       return loops;
     },
