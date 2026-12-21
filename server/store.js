@@ -226,6 +226,15 @@ const describe = (data) => ({
   hasScript: !!data.script, hasPreview: !!data.png, params: data.params || null, pieces: pieces(data.parts).groups.length,
 });
 
+/**
+ * The user's own color choices (Change a color, in the model's color list): original color → the one they picked,
+ * all lower case. Kept with the version, so a rebuild (Adjust, Update) that draws the original colors again keeps them.
+ */
+const recolorParts = (parts, map) => !map || !Object.keys(map).length ? parts : parts.map((p) => ({
+  ...p, color: map[p.color.toLowerCase()] ?? p.color,
+  ...(p.palette && { palette: Object.fromEntries(Object.entries(p.palette).map(([k, c]) => [k, map[String(c).toLowerCase()] ?? c])) }),
+}));
+
 export function addVersion(id, meta, data) {
   const n = (getProject(id).versions.at(-1)?.n ?? 0) + 1;
   // Written to a side folder and renamed when complete: a restart mid-save leaves no half-saved model.
@@ -260,6 +269,8 @@ export function replaceVersion(id, n, change, data) {
   rmSync(join(d, "thumb.png"), { force: true }); // the model changed: its list thumbnail is drawn again
   clearSlice(d); // and its print estimate is out of date
   rmSync(join(d, "undo", String(k - MAX_UNDO)), { recursive: true, force: true });
+  // A rebuild draws the original colors: the user's color choices go back on (already on when they just made one).
+  if (!data.colored) data = { ...data, parts: recolorParts(data.parts, change.recolor ?? meta.recolor) };
   writeFiles(d, getProject(id).name, { ...data, images: data.images ?? images(id, n), source: data.source ?? source(id, n) }, meta);
   const full = { ...meta, ...change, ...describe(data), undo: k, updated: new Date().toISOString() };
   writeJson(join(d, "meta.json"), full);
@@ -284,6 +295,22 @@ export function setLayout(id, n, layout) {
 export function setNozzle(id, n, nozzle) {
   if (!NOZZLES.includes(nozzle)) throw new Error(`nozzle: ${NOZZLES.join(" or ")} mm`);
   return rewrite3MF(id, n, { nozzle });
+}
+/** Changes one of a version's colors (every part in it), as a step Undo can take back. */
+export function recolorVersion(id, n, from, to) {
+  const hex = /^#[0-9a-f]{6}$/;
+  from = String(from || "").toLowerCase(); to = String(to || "").toLowerCase();
+  if (!hex.test(from) || !hex.test(to)) throw new Error("colors are #rrggbb");
+  const d = dir(id, n), meta = readJson(join(d, "meta.json")), parts = JSON.parse(readFileSync(join(d, "mesh.json"), "utf8"));
+  if (!parts.some((p) => p.color.toLowerCase() === from)) throw new Error("no part has that color");
+  // The choice is kept against the picture's (or script's) own color, so a rebuild can put it back on.
+  const map = { ...(meta.recolor || {}) };
+  let mapped = false;
+  for (const k of Object.keys(map)) if (map[k] === from) { map[k] = to; mapped = true; }
+  if (!mapped) map[from] = to;
+  for (const k of Object.keys(map)) if (map[k] === k) delete map[k];
+  const { script, png } = versionData(id, n);
+  return replaceVersion(id, n, { recolor: map }, { parts: recolorParts(parts, { [from]: to }), script, png, params: meta.params, colored: true });
 }
 export function undoVersion(id, n) {
   const d = dir(id, n), meta = readJson(join(d, "meta.json"));

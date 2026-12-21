@@ -169,6 +169,14 @@ test("web API: create, save, rate, download; rejects foreign callers", async (t)
   assert.equal(mesh.headers.get("content-encoding"), "gzip");
   const asJson = await mesh.json();
   assert.ok(Array.isArray(asJson));
+  // The user's own color: every part in that color changes, the 3MF with it, and Undo takes it back.
+  const was = asJson[0].color.toLowerCase();
+  const recolored = await (await json(v + "/recolor", "PUT", { from: was, to: "#123456" })).json();
+  assert.equal(recolored.recolor[was], "#123456");
+  assert.ok((await (await fetch(base + v + "/mesh.json")).json()).every((p) => p.color.toLowerCase() !== was));
+  assert.equal((await json(v + "/recolor", "PUT", { from: "#abcdef", to: "#000000" })).status, 400);
+  await json(v + "/undo", "POST", {});
+  assert.equal((await (await fetch(base + v + "/mesh.json")).json())[0].color.toLowerCase(), was);
   // The 3D view reads it as binary, the same numbers; a thumbnail reads a lighter copy.
   const { loadMesh } = await import("../web/meshbin.js");
   const bin = await loadMesh(base + v + "/mesh.bin"), light = await loadMesh(base + v + "/thumb.bin");

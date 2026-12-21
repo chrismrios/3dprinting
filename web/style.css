@@ -152,6 +152,11 @@ aside { background:var(--panel); overflow:auto; }
 #checks li.warn::before { content:"⚠ "; color:#d49000; }
 #checks li.fail::before { content:"✗ "; color:var(--danger); }
 #legend { margin:8px 0; display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; }
+.swatch { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.swatch input[type=color] { width:20px; height:20px; padding:0; border:1px solid var(--muted); border-radius:50%; background:none; cursor:pointer; -webkit-appearance:none; appearance:none; overflow:hidden; }
+.swatch input[type=color]::-webkit-color-swatch-wrapper { padding:0; }
+.swatch input[type=color]::-webkit-color-swatch { border:none; border-radius:50%; }
+.swatch input[type=color]::-moz-color-swatch { border:none; border-radius:50%; }
 .dot { width:14px; height:14px; border-radius:50%; border:1px solid var(--muted); display:inline-block; vertical-align:-2px; }
 #adjustFields { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
 #adjustFields label { font-size:12px; }

@@ -445,7 +445,14 @@ async function showVersion(v) {
   // One dot per filament color, with the parts that use it.
   const byColor = new Map();
   for (const p of v.parts) byColor.set(p.color.toLowerCase(), [...(byColor.get(p.color.toLowerCase()) || []), p.name]);
-  $("#legend").replaceChildren(...[...byColor].map(([c, names]) => el("span", {}, el("span", { className: "dot", style: `background:${c}` }), ` ${names.join(", ")}`)));
+  // Each dot is a color picker: the user's own color for every part in it (Undo takes it back).
+  $("#legend").replaceChildren(el("span", { className: "muted", textContent: "Colors (tap one to change it):" }), ...[...byColor].map(([c, names]) => el("label", { className: "swatch", title: "Change this color" },
+    el("input", { type: "color", value: /^#[0-9a-f]{6}$/.test(c) ? c : "#888888", onchange: guard(async (e) => {
+      if (e.target.value.toLowerCase() === c) return;
+      const meta = await api(`projects/${state.project.id}/v/${v.n}/recolor`, "PUT", { from: c, to: e.target.value });
+      await openProject(state.project.id, meta.n);
+      toast("Color changed. Undo goes back");
+    }) }), ` ${names.join(", ")}`)));
   $("#dl3mf").href = url("model.3mf");
   $("#dlStl").href = url("model.stl");
   // A belt also comes as two print files, each set up for its own nozzle, so the 0.2 art needs no switching.
