@@ -167,7 +167,14 @@ test("web API: create, save, rate, download; rejects foreign callers", async (t)
   // Model data is sent compressed; fetch undoes it transparently.
   const mesh = await fetch(base + v + "/mesh.json", { headers: { "Accept-Encoding": "gzip" } });
   assert.equal(mesh.headers.get("content-encoding"), "gzip");
-  assert.ok(Array.isArray(await mesh.json()));
+  const asJson = await mesh.json();
+  assert.ok(Array.isArray(asJson));
+  // The 3D view reads it as binary, the same numbers; a thumbnail reads a lighter copy.
+  const { loadMesh } = await import("../web/meshbin.js");
+  const bin = await loadMesh(base + v + "/mesh.bin"), light = await loadMesh(base + v + "/thumb.bin");
+  assert.deepEqual(bin.map((p) => [p.name, p.color, p.triangles.length]), asJson.map((p) => [p.name, p.color, p.triangles.length]));
+  assert.ok(Math.abs(bin[0].positions[5] - asJson[0].positions[5]) < 1e-3);
+  assert.ok(light[0].triangles.length > 0 && light[0].triangles.length <= bin[0].triangles.length);
   // A thumbnail drawn by a browser is kept; anything that is not a small PNG is refused.
   const { PNG } = await import("pngjs");
   const png = PNG.sync.write(new PNG({ width: 4, height: 4 })).toString("base64");

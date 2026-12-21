@@ -73,12 +73,12 @@ export function createViewer(host) {
       model.clear();
       for (const p of parts) {
         const indexed = new THREE.BufferGeometry();
-        indexed.setAttribute("position", new THREE.Float32BufferAttribute(p.positions, 3));
-        indexed.setIndex(p.triangles);
-        const geometry = indexed.toNonIndexed(); // flat shading keeps CAD edges crisp
-        geometry.computeVertexNormals();
-        indexed.dispose();
+        indexed.setAttribute("position", p.positions instanceof Float32Array ? new THREE.BufferAttribute(p.positions, 3) : new THREE.Float32BufferAttribute(p.positions, 3));
+        indexed.setIndex(ArrayBuffer.isView(p.triangles) ? new THREE.BufferAttribute(p.triangles, 1) : p.triangles);
         if (p.paint && p.palette) {
+          const geometry = indexed.toNonIndexed();
+          geometry.computeVertexNormals();
+          indexed.dispose();
           // Painted figure: each triangle in its filament color.
           const shades = Object.fromEntries(Object.entries(p.palette).map(([s, c]) => [s, new THREE.Color(c)]));
           const rgb = new Float32Array(p.paint.length * 9);
@@ -87,7 +87,8 @@ export function createViewer(host) {
           model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 })));
           continue;
         }
-        model.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65 })));
+        // Flat shading keeps CAD edges crisp; the shader works it out, so the corners stay shared (a third of the memory).
+        model.add(new THREE.Mesh(indexed, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65, flatShading: true })));
       }
       if (parts.length && !keepView) {
         const box = new THREE.Box3().setFromObject(model);

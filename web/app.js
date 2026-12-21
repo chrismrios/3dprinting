@@ -2,6 +2,7 @@ import { createViewer } from "./viewer.js";
 import { allStyles, picturePrompt, ideaName, beltPrompt } from "./picture.js";
 import { createSlicerView } from "./slicer.js";
 import { thumbImage } from "./thumbs.js";
+import { loadMesh } from "./meshbin.js";
 import { arrange, bindControls } from "./gallery.js";
 
 const $ = (s) => document.querySelector(s);
@@ -457,7 +458,8 @@ async function showVersion(v) {
   $("#chatInput").placeholder = CHAT_HINT[kind] || CHAT_HINT.design;
   $("#scriptBox").hidden = !v.hasScript;
   await showChat();
-  const parts = await (await fetch(url("mesh.json"))).json();
+  // Binary: a detailed belt is 100 MB as JSON, more than a phone can read.
+  const parts = await loadMesh(url("mesh.bin"));
   if (state.version !== v) return; // user moved on while loading
   const same = state.shown === `${state.project.id}/${v.n}`;
   if (slicer.open) showSlicer(same || state.shown?.startsWith(state.project.id)); // same model rebuilt: show its new toolpaths
@@ -559,7 +561,7 @@ async function drawView({ keepView = false } = {}) {
   if (state.view === "assembled") {
     shown = parts.map((p) => {
       if (!p.assembled) return p;
-      const [deg, fx, fy, tx, ty, tz] = p.assembled, a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), P = p.positions, out = new Array(P.length);
+      const [deg, fx, fy, tx, ty, tz] = p.assembled, a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), P = p.positions, out = new Float32Array(P.length);
       for (let i = 0; i < P.length; i += 3) { const x = P[i] - fx, y = P[i + 1] - fy; out[i] = c * x - s * y + tx; out[i + 1] = s * x + c * y + ty; out[i + 2] = P[i + 2] + tz; }
       return { ...p, positions: out };
     });
@@ -569,7 +571,7 @@ async function drawView({ keepView = false } = {}) {
     if (state.version !== v) return;
     shown = parts.map((p) => ({ ...p }));
     for (const pc of layout.pieces) for (const i of pc.parts) {
-      const P = parts[i].positions, out = new Array(P.length);
+      const P = parts[i].positions, out = new Float32Array(P.length);
       for (let j = 0; j < P.length; j += 3) {
         const x = pc.turn ? -P[j + 1] : P[j], y = pc.turn ? P[j] : P[j + 1];
         out[j] = x + pc.at[0]; out[j + 1] = y + pc.at[1]; out[j + 2] = P[j + 2];

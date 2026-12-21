@@ -1,6 +1,7 @@
 // Small list thumbnails, all drawn the same way: one 3/4 view of the model (a design's four-view review render is
 // too busy at this size). A thumbnail saved earlier is just an image; any other is drawn here once, one at a time, and saved on the server so no page has to download the model for it again.
 import * as THREE from "three";
+import { loadMesh } from "./meshbin.js";
 
 let renderer;
 const queue = [];
@@ -28,7 +29,7 @@ async function drain() {
     while (queue.length) {
       const { img, base } = queue.shift();
       try {
-        const parts = await (await fetch(base + "mesh.json")).json();
+        const parts = await loadMesh(base + "thumb.bin"); // a light copy: a detailed belt in full is 100 MB
         img.src = draw(parts);
         const png = img.src.slice(img.src.indexOf(",") + 1);
         await fetch(base + "thumb.png", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ png }) });
@@ -52,10 +53,10 @@ function draw(parts) {
   for (const p of parts) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(p.positions, 3));
-    g.setIndex(p.triangles);
-    const flat = g.toNonIndexed();
-    g.dispose();
-    flat.computeVertexNormals();
+    g.setIndex(new THREE.BufferAttribute(p.triangles, 1));
+    // Only a painted figure needs its triangles apart (a color each); the rest shade flat as they are.
+    let flat = g;
+    if (p.paint && p.palette) { flat = g.toNonIndexed(); g.dispose(); flat.computeVertexNormals(); }
     let material;
     if (p.paint && p.palette) {
       // Painted figure: each triangle in its filament color, as in the 3D view.
@@ -64,7 +65,7 @@ function draw(parts) {
       p.paint.forEach((s, t) => { const c = shades[s] || shades[1]; for (let k = 0; k < 3; k++) rgb.set([c.r, c.g, c.b], t * 9 + k * 3); });
       flat.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
       material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
-    } else material = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65 });
+    } else material = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.65, flatShading: true });
     group.add(new THREE.Mesh(flat, material));
   }
   scene.add(group);

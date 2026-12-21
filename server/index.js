@@ -1,6 +1,6 @@
 // Local-only web server. It can start Claude and Bambu Studio, so it never listens beyond localhost.
 import { createServer } from "node:http";
-import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createGzip, gzipSync } from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -15,6 +15,7 @@ import { readToolpaths } from "./toolpaths.js";
 import { buildPrompt } from "./assist.js";
 import { printLayout, write3MF } from "./threemf.js";
 import { PNG } from "pngjs";
+import { meshBin } from "./meshbin.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
@@ -127,6 +128,27 @@ function activityEntry(input, job) {
 }
 const reviewsOf = (input) => (Number.isInteger(input?.reviews) ? input.reviews : input?.selfCheck === false ? 0 : 2);
 
+// The last few binary models, by file and its state: a model is opened, then usually opened again.
+const binCache = new Map();
+function meshBinCached(f, thumb) {
+  const s = statSync(f), key = `${f}|${s.size}|${s.mtimeMs}|${thumb}`;
+  let bin = binCache.get(key);
+  if (!bin) {
+    const parts = JSON.parse(readFileSync(f, "utf8"));
+    let cell = 0;
+    if (thumb) {
+      // Corners closer than 1/400 of the model's size merge: invisible in a thumbnail, a fraction of the data.
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const p of parts) for (let i = 0; i < p.positions.length; i++) { const k = i % 3; if (p.positions[i] < lo[k]) lo[k] = p.positions[i]; if (p.positions[i] > hi[k]) hi[k] = p.positions[i]; }
+      cell = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 400;
+    }
+    bin = meshBin(parts, cell);
+    binCache.set(key, bin);
+    while (binCache.size > 3) binCache.delete(binCache.keys().next().value);
+  }
+  return bin;
+}
+
 function openInBambu(id, n) {
   const model = store.versionFile(id, n, "model.3mf");
   const { bambuPath } = store.getSettings();
@@ -198,6 +220,15 @@ async function api(req, res, path) {
         const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
         res.writeHead(200, { "Content-Type": "model/3mf", "Content-Disposition": `attachment; filename="${safe}-v${+n}-${group}-${nozzle}mm.3mf"` });
         return res.end(write3MF(mine, `${store.getProject(id).name} ${group}`, { platePerPiece: v.layout === "plates", nozzle }));
+      }
+      // The 3D view's model as binary (mesh.bin), or light enough for a list thumbnail (thumb.bin).
+      if (["mesh.bin", "thumb.bin"].includes(c) && m === "GET") {
+        const f = store.versionFile(id, n, "mesh.json");
+        if (!f) return send(res, 404, { error: "not found" });
+        const bin = meshBinCached(f, c === "thumb.bin");
+        const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
+        res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-cache", Vary: "Accept-Encoding", ...(zip && { "Content-Encoding": "gzip" }) });
+        return res.end(zip ? (bin.gz ??= gzipSync(bin, { level: 1 })) : bin);
       }
       if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {
         const p = store.versionFile(id, n, c);
