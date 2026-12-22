@@ -225,7 +225,10 @@ async function belt(job, emit, signal) {
   for (const [slot, image] of Object.entries(job.beltArt || {})) if (image === null) delete art[slot]; else art[slot] = image?.png ? pngImage(image.png) : image;
   emit({ type: "status", text: Object.keys(art).length ? "Building the belt and its art…" : "Building the belt…" });
   const built = buildBelt(params, art);
-  const v = save(job, { ...built, summary: summary || built.summary, source: { art } }, "belt");
+  // Art only prints with the art nozzle, so its print project starts on it.
+  const nozzle = { art: params.artNozzle, plates: "0.4" }[params.build];
+  const v = save(job, { ...built, summary: summary || built.summary, source: { art } }, "belt", { nozzle });
+  if (nozzle && v.nozzle !== nozzle) store.setNozzle(v.projectId, v.n, nozzle);
   emit({ type: "done", projectId: v.projectId, n: v.n });
 }
 const BELT_WHAT = "a championship belt of flat plates joined by filament-pin hinges, with keys for glued-on art pieces";

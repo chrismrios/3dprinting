@@ -878,6 +878,14 @@ test("belt art: each plate's picture becomes keyed raised art in the belt's 4 co
   assert.ok(mag.checks.some((c) => /Magnets: \d+ of your 6 × 2 mm magnets/.test(c.text)));
   assert.ok(volume(mag.parts.find((p) => p.name === "center plate")) < volume(r.parts.find((p) => p.name === "center plate")) - 50);
   assert.equal(layout.pieces.length, 14);
+  // Plates only or art only: one print each; the plates keep the art's magnet pockets.
+  const magArt = { "center plate": pic(300, 200), "side 1": pic(200, 200) };
+  const platesOnly = buildBelt({ artHold: "magnets", magnet: { dia: 6, thick: 2 }, build: "plates" }, magArt);
+  const artOnly = buildBelt({ artHold: "magnets", magnet: { dia: 6, thick: 2 }, build: "art", artNozzle: "0.2" }, magArt);
+  assert.ok(platesOnly.parts.every((p) => p.printGroup === "plates") && platesOnly.parts.length === mag.parts.filter((p) => p.printGroup === "plates").length);
+  assert.equal(volume(platesOnly.parts.find((p) => p.name === "center plate")).toFixed(1), volume(mag.parts.find((p) => p.name === "center plate")).toFixed(1));
+  assert.ok(artOnly.parts.length && artOnly.parts.every((p) => p.printGroup === "art"));
+  assert.ok(!artOnly.checks.some((c) => /^Pins/.test(c.text)) && artOnly.checks[0].text.includes("0.2 nozzle"), artOnly.checks[0].text);
   // Prompts: the big one and a side one, with sizes, shape and the palette by name.
   const big = beltPrompt({ rules: "{role} | {theme} | {idea} | {shape} | {palette} | {letters}", theme: "the Gridiron Gods league", idea: "", center: true, widthMm: 192, heightMm: 132, palette: ["#C9A227", "#111111", "#FFFFFF", "#C8102E"] });
   assert.match(big, /big centerpiece/); assert.match(big, /Gridiron Gods/); assert.match(big, /Landscape/); assert.match(big, /metallic gold \(#C9A227\), black/); assert.match(big, /CHAMPION/);

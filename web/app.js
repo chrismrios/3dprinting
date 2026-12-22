@@ -456,7 +456,7 @@ async function showVersion(v) {
   $("#dl3mf").href = url("model.3mf");
   $("#dlStl").href = url("model.stl");
   // A belt also comes as two print files, each set up for its own nozzle, so the 0.2 art needs no switching.
-  const twoFiles = kind === "belt" && v.parts.some((p) => / art/.test(p.name));
+  const twoFiles = kind === "belt" && v.parts.some((p) => / art/.test(p.name)) && v.parts.some((p) => !/ art/.test(p.name));
   $("#beltFiles").hidden = !twoFiles;
   if (twoFiles) { $("#dlPlates").href = url("plates.3mf"); $("#dlArt").href = url("art.3mf"); $("#dlArtText").textContent = `Art (${v.params?.artNozzle || "0.4"})`; }
   $("#stars").replaceChildren(...[1, 2, 3, 4, 5].map((i) => el("button", { textContent: i <= v.rating ? "★" : "☆", title: `${i} star`, onclick: guard(() => rate({ rating: i === v.rating ? 0 : i })) })));
@@ -902,7 +902,7 @@ function loadIntoForm(project, v) {
     set("#beltLength", p.lengthMm); set("#beltSides", p.sidePlates); set("#beltCW", p.centerWidth); set("#beltCH", p.centerHeight);
     set("#beltShape", p.centerShape); set("#beltHinge", p.hinge); set("#beltArt", p.art); set("#beltColor", (p.color || "#111111").toLowerCase());
     set("#beltSideH", p.sideHeight); set("#beltEndH", p.endHeight); set("#beltSweep", p.sweep); set("#beltScallop", p.scallop); set("#beltT", p.thickness); set("#beltStrap", p.strapMm);
-    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4"); set("#beltHold", p.artHold || "glue"); set("#beltMags", String((p.artMagnets || 2) >= 3 ? 4 : 2)); showBeltMags();
+    set("#beltTheme", p.theme || ""); set("#beltSides2", p.artSides || "same"); set("#beltArtNozzle", p.artNozzle || "0.4"); set("#beltBuild", p.build || "all"); set("#beltHold", p.artHold || "glue"); set("#beltMags", String((p.artMagnets || 2) >= 3 ? 4 : 2)); showBeltMags();
     for (const k of Object.keys(beltPieces)) delete beltPieces[k];
     for (const [slot, q] of Object.entries(p.pieces || {})) beltPieces[slot] = { idea: q.idea || "", widthMm: q.widthMm || "", style: q.style || "auto" };
     for (const k of Object.keys(beltArt)) delete beltArt[k];
@@ -962,7 +962,7 @@ async function formJob(asNew) {
       lengthMm: v("#beltLength"), sidePlates: v("#beltSides"), centerWidth: v("#beltCW"), centerHeight: v("#beltCH"), centerShape: $("#beltShape").value,
       hinge: $("#beltHinge").value, art: $("#beltArt").value, color: $("#beltColor").value, sideHeight: v("#beltSideH"), endHeight: v("#beltEndH"),
       sweep: v("#beltSweep"), scallop: v("#beltScallop"), thickness: v("#beltT"), strapMm: v("#beltStrap"),
-      theme: $("#beltTheme").value, palette: [], artSides: $("#beltSides2").value, artNozzle: $("#beltArtNozzle").value, artHold: $("#beltHold").value, artMagnets: +$("#beltMags").value,
+      theme: $("#beltTheme").value, palette: [], artSides: $("#beltSides2").value, artNozzle: $("#beltArtNozzle").value, build: $("#beltBuild").value, artHold: $("#beltHold").value, artMagnets: +$("#beltMags").value,
       pieces: Object.fromEntries(beltSlots().map((slot) => { const p = beltPieces[slot] || {}; return [slot, { idea: p.idea || "", widthMm: +p.widthMm || 0, style: p.style || "auto" }]; })),
     } });
     // New pictures go up (made smaller, as raised art does); a removed one is null; kept ones stay on the PC.

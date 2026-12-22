@@ -46,6 +46,8 @@ export function beltParams(o = {}) {
     palette: (Array.isArray(o.palette) ? o.palette : []).filter(isHex).slice(0, 3),
     artSides: o.artSides === "each" ? "each" : "same",
     artNozzle: String(o.artNozzle) === "0.2" ? "0.2" : "0.4",
+    // What this model holds: the whole belt, only the plates, or only the art pieces (each its own print).
+    build: pick(o.build, ["all", "plates", "art"], "all"),
     // Glued on, or held by magnets so each piece pops off and back on (the user's magnets, from Settings).
     artHold: o.artHold === "magnets" ? "magnets" : "glue",
     artMagnets: +o.artMagnets >= 3 ? 4 : 2, // per piece, beside the key: a pair, or two pairs where they fit
@@ -79,6 +81,7 @@ export const BELT_PARAMS = {
   theme: "what the belt is for, used in every art prompt (league name, year)",
   palette: "[] (default) to take the art colors from the pictures; or up to 3 #rrggbb colors every art piece keeps to, besides the plate color",
   artNozzle: '"0.4" or "0.2": the nozzle the art pieces print with; 0.2 keeps detail down to 0.2 mm (the plates always print at 0.4)',
+  build: '"all" (plates and art), "plates" (only the belt plates, 0.4 nozzle) or "art" (only the art pieces, at the art nozzle)',
   artMagnets: "magnets per art piece, beside its key: 2, or 4 (stronger, where the piece is big enough)",
   artHold: '"glue" (art glued on its key) or "magnets" (magnets in the key and the art, so it pops off and back on)',
   artSides: '"same" (one picture for each pair of side plates) or "each" (a picture per plate)',
@@ -231,15 +234,18 @@ export function buildBelt(input = {}, art0 = {}) {
     // assembled: [turn°, from x, from y, to x, to y, to z]: where this part sits on the finished belt.
     return { name, printGroup: "plates", color: p.color, ...mesh, assembled: [0, dx, 0, 0, 0, 0] };
   });
-  const all = [...out, ...art.parts];
+  // Plates only or art only: everything is still worked out (the plates' magnet pockets follow the art), then the
+  // other print left out.
+  const all = [...out, ...art.parts].filter((q) => p.build === "all" || q.printGroup === p.build);
+  const plateCount = p.build === "art" ? 0 : out.length, artCount = p.build === "plates" ? 0 : art.count;
   assignFilaments(all);
   const plan = platePlan(all);
   const pins = joints.map((j) => Math.floor(j.len - CAP - 1));
   const checks = [...checkPrintability(all).filter((c) => !/build volume/.test(c.text)), ...notes];
   checks.unshift(plan.tooBig
     ? { level: "error", text: "A piece is bigger than the printer's 256 mm plate: make it smaller" }
-    : { level: "ok", text: `${out.length} plates${art.count ? ` and ${art.count} art piece${art.count > 1 ? "s" : ""}` : ""}, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}` });
-  checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
+    : { level: "ok", text: `${[plateCount && `${plateCount} plates`, artCount && `${artCount} art piece${artCount > 1 ? "s" : ""}`].filter(Boolean).join(" and ")}, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}${p.build === "art" ? ` with the ${p.artNozzle} nozzle` : p.build === "plates" ? " with the 0.4 nozzle" : ""}` });
+  if (p.build !== "art") checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
   if (art.count) {
     const tall = Math.max(...art.parts.map((q) => bounds2([q]).max[2]));
     checks.push({ level: tall + T > 14 ? "warn" : "ok", text: `Thickness: ${T} mm plates, art ${tall.toFixed(1)} mm on top, ${(T + tall).toFixed(1)} mm in all where there's art` });
@@ -248,7 +254,7 @@ export function buildBelt(input = {}, art0 = {}) {
     const n = Object.values(art.sides).reduce((s, x) => s + x.length, 0);
     checks.push({ level: "ok", text: `Magnets: ${2 * n} of your ${p.magnet.dia} × ${p.magnet.thick} mm magnets, ${n} in the plates and ${n} in the art. Stick each pair together, glue one into the plate, put glue in the art's pocket and press the art on: the pair lines up the right way round` });
   }
-  if (art.count) checks.push({ level: "ok", text: p.artNozzle === "0.2"
+  if (art.count && p.build === "all") checks.push({ level: "ok", text: p.artNozzle === "0.2"
     ? "The art has its own build plates, after the belt plates: print the belt plates with the 0.4 nozzle, then switch this model to 0.2 (Print card) and print the art plates"
     : "The art has its own build plates, after the belt plates, so you can print them separately" });
   if (p.art !== "none" && !art.count) checks.push({ level: "ok", text: `Art keys on ${p.art === "all" ? "every plate" : "the center plate"}: add a picture for each plate and its art piece is made to fit, with the pocket for the key` });
@@ -300,7 +306,8 @@ function artPieces(p, plates, pictures = {}, lowest, notes) {
       const opts = p.pieces[slot] || {}, fit = fitSize(p, plates, slot);
       // About 0.06 mm a pixel once printed (a third of the 0.2 nozzle's line) is all the detail that prints: a big
       // picture for a small piece is scaled down first, so the piece builds faster and its model stays light.
-      const image = shrink(image0, Math.ceil(((opts.widthMm || Math.max(fit.w, fit.h)) / 0.06) * 1.3)), aspect = image.width / image.height;
+      // With the 0.2 nozzle the picture is used whole (up to 2048 px), for the finest edges.
+      const image = p.artNozzle === "0.2" ? image0 : shrink(image0, Math.ceil(((opts.widthMm || Math.max(fit.w, fit.h)) / 0.06) * 1.3)), aspect = image.width / image.height;
       // Side magnets only where every plate this art goes on is wide enough for them too.
       // A thin color layer (0.8 mm) and the thinnest back the key allows keep the belt slim.
       // Art about half the plate's thickness: the thinnest back, a 0.6 mm color layer, raised parts 0.4 mm at most.
