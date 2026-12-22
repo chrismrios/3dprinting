@@ -64,50 +64,82 @@ export function findBackground(rgba, w, h, removeBackground, notes) {
   return bg;
 }
 
-/** Binary opening with a (2r+1)² square: keeps only parts of the mask at least 2r+1 cells wide. */
-function opening(mask, w, h, r) {
-  return morph(morph(mask, w, h, r, "all"), w, h, r, "any");
-}
-/** Erosion ("all") or dilation ("any") with a (2r+1)² square. */
-function morph(src, w, h, r, want) {
-  const pass = (src, want) => {
-    const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h), full = 2 * r + 1;
-    const run = (get, set, n) => {
-      const pre = new Int32Array(n + 1);
-      for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + get(i);
-      for (let i = 0; i < n; i++) { const s = pre[Math.min(n, i + r + 1)] - pre[Math.max(0, i - r)]; set(i, want === "all" ? s === full : s > 0); }
-    };
-    for (let y = 0; y < h; y++) run((x) => src[y * w + x], (x, v) => { tmp[y * w + x] = v; }, w);
-    for (let x = 0; x < w; x++) run((y) => tmp[y * w + x], (y, v) => { out[y * w + x] = v; }, h);
-    return out;
+/**
+ * Squared distance from each cell to the nearest seed cell (seed[i] truthy), Euclidean (Felzenszwalb and
+ * Huttenlocher's two-pass transform), so a slanted line measures the same as a straight one.
+ */
+function distance2(seed, w, h) {
+  const INF = 1e12, out = new Float64Array(w * h), n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const pass = (len) => {
+    let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+    for (let q = 1; q < len; q++) {
+      let s;
+      while ((s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k])) <= z[k]) k--;
+      k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) ** 2 + f[v[k]]; }
   };
-  return pass(src, want);
+  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = seed[y * w + x] ? 0 : INF; pass(h); for (let y = 0; y < h; y++) out[y * w + x] = d[y]; }
+  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = out[y * w + x]; pass(w); for (let x = 0; x < w; x++) out[y * w + x] = d[x]; }
+  return out;
+}
+/**
+ * Where a mask is at least m cells wide: the parts a disk m cells across fits inside, measured round (a square
+ * would call every slanted line too thin). depth: each cell's squared distance to the mask's edge.
+ */
+function widePart(mask, w, h, m) {
+  const depth = distance2(mask.map((v) => (v ? 0 : 1)), w, h), rho = (m + 1) / 2;
+  const centers = depth.map((d2) => (d2 > rho * rho ? 1 : 0)), reach = distance2(centers, w, h);
+  return { wide: Uint8Array.from(mask, (v, i) => (v && reach[i] <= rho * rho ? 1 : 0)), depth };
 }
 
 /**
- * Lines and dots too thin to print (outlines on a small badge) are drawn thicker, to the thinnest printable width,
- * instead of being dropped; otherwise a figure loses its outline and melts into its background. Where thickened
- * lines meet, the color furthest from the overall tone wins (black outlines, white lettering), not a mid-tone fill.
+ * Lines and dots too thin to print (outlines on a small badge) are drawn thicker, to the thinnest printable width
+ * (m cells), instead of being dropped; otherwise a figure loses its outline and melts into its background. A thin
+ * line grows from its middle to just past that width (so it measures wide afterwards), into wide areas of other colors, never into another color's thin
+ * line: where two thin lines touch, the darker wins (outlines).
  */
-function thickenThin(labels, w, h, r, palette, everyColor = false) {
+function thickenThin(labels, w, h, m, palette, everyColor = false) {
   const colors = palette.length, grown = new Array(colors).fill(0);
-  if (r < 1) return grown;
+  if (m < 2) return grown;
   const area = new Array(colors).fill(0);
   labels.forEach((v) => { if (v >= 0) area[v]++; });
   const lum = palette.map(([R, G, B]) => 0.299 * R + 0.587 * G + 0.114 * B), all = area.reduce((x, y) => x + y, 0) || 1;
   const mean = lum.reduce((s, l, c) => s + (l * area[c]) / all, 0);
-  const order = [...area.keys()].sort((a, b) => Math.abs(lum[a] - mean) - Math.abs(lum[b] - mean));
-  const thick = [];
+  // Darkest first: outlines are dark, and where a thin outline and a thin light line touch the outline keeps going.
+  const order = [...area.keys()].sort((a, b) => lum[a] - lum[b]);
+  const rank = new Array(colors); order.forEach((c, k) => { rank[c] = k; });
+  const thin = new Uint8Array(w * h), grow = [];
   for (const c of order) {
     // Outlines are dark; light fuzz is dropped as before. everyColor: every color (gold lines on a black badge, and
     // the black seams inside its gold), so fine linework thickens instead of breaking up.
     if (!everyColor && lum[c] > mean - 40) continue;
-    const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0)), kept = opening(mask, w, h, r);
-    const thin = Uint8Array.from(mask, (v, i) => (v && !kept[i] ? 1 : 0));
-    if (!thin.some(Boolean)) continue;
-    thick.push([c, morph(thin, w, h, r, "any")]);
+    const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0)), { wide, depth } = widePart(mask, w, h, m);
+    // The middle of each thin stretch: cells at least as deep as their 8 neighbours.
+    const ridge = new Uint8Array(w * h);
+    let any = false;
+    for (let i = 0; i < w * h; i++) {
+      if (!mask[i] || wide[i]) continue;
+      thin[i] = 1;
+      const x = i % w, y = (i - x) / w, d = depth[i];
+      let top = true;
+      for (let dy = -1; dy <= 1 && top; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && depth[yy * w + xx] > d) { top = false; break; }
+      }
+      if (top) { ridge[i] = 1; any = true; }
+    }
+    if (any) grow.push([c, distance2(ridge, w, h)]);
   }
-  for (const [c, wide] of thick) for (let i = 0; i < w * h; i++) if (wide[i] && labels[i] >= 0 && labels[i] !== c) { labels[i] = c; grown[c]++; }
+  const r2 = ((m + 1) / 2) ** 2, claimed = new Uint8Array(w * h);
+  for (const [c, reach] of grow)
+    for (let i = 0; i < w * h; i++) {
+      const L = labels[i];
+      if (reach[i] > r2 || L < 0 || L === c || claimed[i]) continue;
+      if (thin[i] && rank[L] < rank[c]) continue; // a stronger color's thin line stays
+      labels[i] = c; claimed[i] = 1; grown[c]++;
+    }
   return grown;
 }
 
@@ -134,13 +166,13 @@ function majority(labels, w, h, colors, k) {
 }
 
 /** Removes features thinner than the nozzle can print; their cells join the nearest surviving color. */
-function removeThin(labels, w, h, r, colors) {
+function removeThin(labels, w, h, m, colors) {
   const lost = new Array(colors).fill(0), total = new Array(colors).fill(0);
-  if (r < 1) return { lost, total };
+  if (m < 2) return { lost, total };
   const removed = new Uint8Array(w * h);
   for (let c = 0; c < colors; c++) {
     const mask = Uint8Array.from(labels, (v) => (v === c ? 1 : 0));
-    const kept = opening(mask, w, h, r);
+    const kept = widePart(mask, w, h, m).wide;
     for (let i = 0; i < w * h; i++) if (mask[i]) { total[c]++; if (!kept[i]) { removed[i] = 1; lost[c]++; } }
   }
   let frontier = [];
@@ -370,12 +402,14 @@ export function buildRelief(image, input) {
   if (holeDia > 0 && hang === "inside") hole = punchHole(labels, w, h, cell, holeDia, holeX, notes);
 
   const MIN_FEATURE_MM = MIN_FEATURE[opts.nozzle];
-  const r = Math.round((MIN_FEATURE_MM / cell - 1) / 2);
-  // Soft-edge colors go first, so only real lines are thickened.
+  const m = MIN_FEATURE_MM / cell; // the thinnest printable line, in cells
+  // Soft-edge colors go first, so only real lines are thickened; thin lines are thickened before the edges are
+  // smoothed, which would otherwise wear them away.
   removeFringes(labels, w, h, colors.length);
+  const grown = thickenThin(labels, w, h, m, colors, opts.thickenAll);
   if (opts.smoothMm > 0) majority(labels, w, h, colors.length, Math.max(1, Math.round(opts.smoothMm / cell)));
-  const grown = thickenThin(labels, w, h, r, colors, opts.thickenAll);
-  const { lost, total } = removeThin(labels, w, h, r, colors.length);
+  // Whatever is still well under the nozzle's line (the weaker of two thin lines that touched) goes.
+  const { lost, total } = removeThin(labels, w, h, m * 0.75, colors.length);
   removeFringes(labels, w, h, colors.length);
   removeDiagonals(labels, w, h);
   if (grown.some((n) => n > 0)) notes.push({ level: "ok", text: `Lines thinner than ${MIN_FEATURE_MM} mm were drawn thicker so they print; at this size fine detail is simplified` });
