@@ -225,6 +225,37 @@ function unblend(labels, w, h, colorAt, colors) {
   }
 }
 
+/**
+ * Specks: patches of a color smaller than minArea cells (stray soft-edge pixels: where navy meets gold the blend is
+ * nearest the red). They take the color most of their border has, so they are never thickened into dots.
+ */
+function removeSpecks(labels, w, h, minArea) {
+  const seen = new Uint8Array(w * h), stack = [], patch = [];
+  for (let s = 0; s < w * h; s++) {
+    const c = labels[s];
+    if (c < 0 || seen[s]) continue;
+    patch.length = 0; stack.push(s); seen[s] = 1;
+    while (stack.length) {
+      const i = stack.pop(); patch.push(i);
+      const x = i % w, y = (i - x) / w;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy, j = yy * w + xx;
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && !seen[j] && labels[j] === c) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    if (patch.length >= minArea) continue;
+    const votes = new Map();
+    for (const i of patch) {
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < w * h && labels[j] !== c && labels[j] >= 0) votes.set(labels[j], (votes.get(labels[j]) || 0) + 1);
+    }
+    if (!votes.size) continue; // a speck alone in the background stays for removeThin
+    const to = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+    for (const i of patch) labels[i] = to;
+  }
+}
+
 function removeFringes(labels, w, h, colors) {
   const solid = (i) => i % w < w - 1 && i + w < w * h && labels[i + 1] === labels[i] && labels[i + w] === labels[i] && labels[i + w + 1] === labels[i];
   const total = new Array(colors).fill(0), blocks = new Array(colors).fill(0);
@@ -406,6 +437,7 @@ export function buildRelief(image, input) {
   // Soft-edge colors go first, so only real lines are thickened; thin lines are thickened before the edges are
   // smoothed, which would otherwise wear them away.
   removeFringes(labels, w, h, colors.length);
+  removeSpecks(labels, w, h, (m * m) / 2);
   const grown = thickenThin(labels, w, h, m, colors, opts.thickenAll);
   if (opts.smoothMm > 0) majority(labels, w, h, colors.length, Math.max(1, Math.round(opts.smoothMm / cell)));
   // Whatever is still well under the nozzle's line (the weaker of two thin lines that touched) goes.
