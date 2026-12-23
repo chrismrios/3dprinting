@@ -421,6 +421,7 @@ const showChecks = (checks) => $("#checks").replaceChildren(...checks.map((c) =>
 
 async function showVersion(v) {
   state.version = v;
+  markTabs();
   $("#canvasBar").hidden = !v;
   setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
   $("#empty").hidden = !!v;
@@ -1089,7 +1090,15 @@ function showSlicer(on) {
   });
 }
 $("#slicerBtn").onclick = () => showSlicer(!slicer.open);
+/** Unsent work on the form: words or pictures for a model that has not been made yet. A model that was built is
+ *  already saved, and a model open for viewing has nothing pending. */
+function formDirty() {
+  if (state.job || (state.version && state.mode !== "redo")) return false; // a running build saves itself
+  const pics = Object.values(state.picsByKind).some((l) => l.length) || state.pics.length;
+  return !!(pics || $("#name").value.trim() || $("#prompt").value.trim());
+}
 $("#newBtn").onclick = guard(async () => {
+  if (formDirty() && !confirm(state.mode === "redo" ? "Discard the changes on the form? The model stays as it is." : "Discard what's on the form? Nothing has been made from it yet.")) return;
   $("#createForm").reset();
   for (const list of Object.values(state.picsByKind)) list.length = 0;
   state.pics.length = 0;
@@ -1142,14 +1151,20 @@ $("#renameBtn").onclick = guard(async () => {
 $("#deleteBtn").onclick = guard(() => deleteProject(state.project));
 // ---------- tabs ----------
 function setTab(name) {
-  for (const b of document.querySelectorAll("#tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name);
   for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.id === `tab-${name}`);
   localStorage.tab = name;
+  markTabs();
   if (name === "activity") guard(loadActivity)();
   if (name === "settings") fillSettings();
   if (name === "library") drawLibrary();
 }
-$("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); };
+/** Create is lit only while making a new model; viewing or editing a saved one lights no tab. */
+function markTabs() {
+  const name = localStorage.tab;
+  for (const b of document.querySelectorAll("#tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name && !(name === "create" && state.version));
+}
+// Create always starts a new model (asking first if the form has unsent work); the open model is saved already.
+$("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; if (b.dataset.tab === "create") $("#newBtn").click(); else setTab(b.dataset.tab); };
 
 // ---------- info popups: what each choice does ----------
 const H = (tag, text) => el(tag, { textContent: text });
