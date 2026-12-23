@@ -500,7 +500,11 @@ export function buildSculpt(src, input) {
     notes.push({ level: "ok", text: `Laid face up as a plaque: the made-up back was cut flat, ${cut.removed.toFixed(1)} mm of it, leaving it ${cut.left.toFixed(1)} mm thick. If the wrong side is up, set Lay flat to the other side` });
   } else if (params.baseCutMm > 0) {
     const z0 = bounds([mesh]).min[2];
-    mesh = cutBelow(mesh, z0 + params.baseCutMm).mesh;
+    // An exact plane cut keeps a closed solid closed; the open-edge cut can leave a long flat belly (a lying snake)
+    // unsealed, and rebuilding that at coarse voxels hollowed the body out.
+    let cutMesh = null;
+    try { if (isSolid(mesh)) cutMesh = keepAbove(mesh, z0 + params.baseCutMm); } catch { cutMesh = null; }
+    mesh = cutMesh && isSolid(cutMesh) ? cutMesh : cutBelow(mesh, z0 + params.baseCutMm).mesh;
     notes.push({ level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` });
     if (!isSolid(mesh)) mesh = solid(mesh);
   }
