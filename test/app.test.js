@@ -893,3 +893,23 @@ test("belt art: each plate's picture becomes keyed raised art in the belt's 4 co
   assert.match(side, /side plate emblem for a championship title belt \| A square image/);
   assert.equal(colorName("#0a0a0a"), "black (#0A0A0A)");
 });
+
+test("flexi: a lying body is cut into linked segments with hidden joints that never touch", async () => {
+  const { flexify } = await import("../server/flexi.js");
+  const { isSolid } = await import("../server/solid.js");
+  const { parts: [snake] } = await runScript(`snake = cyl(6, 160, segs=48, axis=x, at=(0, 0, 5)) | add(sphere(9, segs=48, at=(-82, 0, 8))) | cut(box(400, 60, 10, at=(0, 0, -5)))`);
+  const before = volume(snake);
+  const r = flexify(snake, { flexiGap: 0.4 });
+  assert.ok(r.joints.length >= 5, `${r.joints.length} joints`);
+  assert.ok(isSolid(r.mesh));
+  const ratio = volume(r.mesh) / before;
+  assert.ok(ratio > 0.8 && ratio < 1, `volume ratio ${ratio}`);
+  assert.ok(r.notes.some((n) => /hidden joints/.test(n.text)));
+  // Segments: one more than the joints, each its own closed shell.
+  const { default: Module } = await import("manifold-3d");
+  const w = await Module(); w.setup();
+  const mesh = new w.Mesh({ numProp: 3, vertProperties: Float32Array.from(r.mesh.positions), triVerts: Uint32Array.from(r.mesh.triangles) });
+  mesh.merge();
+  assert.equal(new w.Manifold(mesh).decompose().length, r.joints.length + 1);
+  assert.equal(bounds([r.mesh]).min[2] >= -1e-6, true);
+});

@@ -692,7 +692,10 @@ const ADJUST = {
     ["artHold", "Hold art with", [["glue", "Glue"], ["magnets", "Magnets (pop off)"]]], ["artMagnets", "Magnets per piece", [["2", "2"], ["4", "4 (stronger)"]]],
   ],
   sculpt: (painted) => [
-    ["heightMm", "Height (mm)", { min: 10, max: 250 }],
+    ["heightMm", "Size (mm)", { min: 10, max: 250 }],
+    ["sizeBy", "Size is the", [["height", "Height (standing figure)"], ["length", "Longest side (lying snake, plaque)"]]],
+    ["flexi", "Flexi joints", [["false", "Off"], ["true", "On: wiggles side to side (lying snake, dragon body)"]]],
+    ["flexiGap", "Flexi gap (mm)", { min: 0.3, max: 0.6, step: 0.1 }], ["flexiSpacingMm", "Segment length (mm, 0 = auto)", { min: 0, max: 80 }],
     ...(painted ? [["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1 (plain)"]]]] : []),
     ["plaque", "Lay flat", [["off", "No (standing figure)"], ["front", "Plaque: face up, flat back"], ["flip", "Plaque: other side up"]]],
     ["baseCutMm", "Flat base cut (mm)", { min: 0, max: 30, step: 0.5 }], ["rotateZ", "Turn (°)", { min: -180, max: 180, step: 15 }],
@@ -726,6 +729,10 @@ function showAdjust(v, parts) {
     if (key === "beltKey") value = String(!!v.params?.beltKey);
     if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
     if (key === "plaque") value = v.params?.plaque || "off";
+    if (key === "sizeBy") value = v.params?.sizeBy || "height";
+    if (key === "flexi") value = String(!!v.params?.flexi);
+    if (key === "flexiGap") value = v.params?.flexiGap ?? 0.4;
+    if (key === "flexiSpacingMm") value = v.params?.flexiSpacingMm ?? 0;
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -915,7 +922,7 @@ function loadIntoForm(project, v) {
     }).catch(() => {});
   }
   if (project.kind === "sculpt") {
-    set("#heightMm", p.heightMm); set("#baseCutMm", p.baseCutMm);
+    set("#heightMm", p.heightMm); set("#baseCutMm", p.baseCutMm); set("#sizeBy", p.sizeBy || "height");
     if (p.colors > 1) { set("#color", true); set("#figColors", Math.max(2, p.colors)); } else set("#color", false);
     if (v.engine && (state.settings?.engines?.[v.engine] || v.engine === "import")) set("#engine", v.engine);
     updateEngine();
@@ -980,7 +987,7 @@ async function formJob(asNew) {
   if (kind === "sculpt") {
     const engine = $("#engine").value;
     const color = engine !== "import" && $("#color").checked;
-    const params = { heightMm: $("#heightMm").value, baseCutMm: $("#baseCutMm").value, colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1 };
+    const params = { heightMm: $("#heightMm").value, sizeBy: $("#sizeBy").value, baseCutMm: $("#baseCutMm").value, colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1 };
     // Editing a figure without new photos only changes its settings: free, rebuilt from the shape it has.
     if (from && !state.pics.length && engine !== "import") return { tuneOnly: true, params, asNew, from };
     const sculpt = { engine, color, perPhoto: $("#perPhoto").checked && !edit, params };

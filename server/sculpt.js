@@ -9,6 +9,7 @@ import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./me
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
 import { keyhole } from "./sculpted.js";
+import { flexify, flexiParams, FLEXI_PARAMS } from "./flexi.js";
 
 await MeshoptSimplifier.ready;
 
@@ -127,7 +128,8 @@ export function readMesh(buf, filename = "") {
 // ---------- making it printable ----------
 
 export const SCULPT_PARAMS = {
-  heightMm: "height of the figure in mm, 10-250",
+  heightMm: "size of the figure in mm, 10-250: its height, or its longest side with sizeBy length",
+  sizeBy: '"height" (a standing figure) or "length" (sized by its longest side: a lying snake, a plaque)',
   rotateX: "tilt forward/back in degrees (-180..180), applied after standing it up",
   rotateY: "tilt sideways in degrees",
   rotateZ: "turn around the vertical axis in degrees",
@@ -136,6 +138,7 @@ export const SCULPT_PARAMS = {
   colors: "how many AMS colors to paint from the model's own colors, 1-4 (only for models generated with color; 1 = plain)",
   plaque: '"off" (a standing figure), "front" (a plaque or wall art: laid face up, the made-up back cut flat, sized by its longest side) or "flip" (the same, if "front" put the wrong side up)',
   hangSlot: "with plaque: true for a keyhole slot on the back, to hang it on a nail like a picture frame",
+  ...FLEXI_PARAMS,
   symmetry: '"off", "a" or "b": mirror one half of the figure onto the other so it is perfectly symmetrical; "a" and "b" keep opposite halves, so try the other one if the kept half is the worse side',
 };
 export function sculptParams(p = {}) {
@@ -149,6 +152,8 @@ export function sculptParams(p = {}) {
     symmetry: ["a", "b"].includes(p.symmetry) ? p.symmetry : "off",
     plaque: ["front", "flip"].includes(p.plaque) ? p.plaque : "off",
     hangSlot: p.hangSlot !== false && p.hangSlot !== "false",
+    sizeBy: p.sizeBy === "length" ? "length" : "height",
+    ...flexiParams(p),
   };
 }
 
@@ -473,12 +478,13 @@ export function buildSculpt(src, input) {
   if (!(b.size[2] > 0)) throw new Error("the model is flat or empty");
   // Height sets the size, but never past the build plate: a flat shape (a badge, a lying animal) would balloon sideways.
   // A plaque is sized by its longest side; a figure by its height.
-  const along = turn ? Math.max(b.size[0], b.size[1]) : b.size[2];
+  const byLength = turn || params.sizeBy === "length";
+  const along = byLength ? Math.max(b.size[0], b.size[1]) : b.size[2];
   const fit = Math.min(params.heightMm / along, 250 / Math.max(b.size[0], b.size[1]));
-  if (!turn && fit < params.heightMm / b.size[2] - 1e-9) {
+  if (!byLength && fit < params.heightMm / b.size[2] - 1e-9) {
     const h = Math.round(b.size[2] * fit * 10) / 10;
     params.heightMm = h;
-    notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. If it should stand up, ask Claude in the chat to stand it up` });
+    notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. For a lying figure (a snake), set Size by to Longest side; if it should stand up, ask Claude in the chat to stand it up` });
   }
   for (let v = 0; v < P.length; v++) P[v] *= fit;
   if (CP) for (let v = 0; v < CP.length; v++) CP[v] *= fit;
@@ -508,7 +514,25 @@ export function buildSculpt(src, input) {
     notes.push({ level: "ok", text: `Flat base: ${params.baseCutMm} mm sliced off the bottom` });
     if (!isSolid(mesh)) mesh = solid(mesh);
   }
-  let part = { name: "figure", slot: 1, color: params.color, supports: !turn, ...mesh };
+  // Flexi: cut into linked segments with hidden joints. Supports only from the plate, never inside a joint.
+  let flexed = false;
+  if (params.flexi && !turn) {
+    try {
+      const f = flexify(mesh, params);
+      mesh = f.mesh; flexed = true;
+      if (CP) {
+        const c = Math.cos((f.move.turnZ * Math.PI) / 180), sn = Math.sin((f.move.turnZ * Math.PI) / 180);
+        for (let v = 0; v < CP.length; v += 3) {
+          const x = CP[v] + f.move.shift[0], y = CP[v + 1] + f.move.shift[1];
+          CP[v] = x * c - y * sn; CP[v + 1] = x * sn + y * c;
+        }
+      }
+      notes.push(...f.notes);
+    } catch (e) {
+      notes.push({ level: "warn", text: `Flexi joints not added: ${e.message}` });
+    }
+  }
+  let part = { name: "figure", slot: 1, color: params.color, supports: turn ? false : flexed ? "plate" : true, ...mesh };
   if (turn && params.hangSlot) part = hangPlaque(part, notes);
   const before = bounds([part]).min;
   seat([part]);

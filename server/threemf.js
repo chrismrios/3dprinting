@@ -50,6 +50,8 @@ function projectSettings(colors, supports, towers = [[15, 140]], nozzle = "0.4")
     wipe_tower_y: towers.map(([, y]) => String(y)),
     // Sculpted figures have chins, bellies and tails that start in mid-air: tree supports.
     ...(supports && { enable_support: "1", support_type: "tree(auto)", flush_into_infill: "1", flush_into_support: "1" }),
+    // Flexi figures: supports grow only from the plate, so none land inside a joint's gaps and fuse it.
+    ...(supports === "plate" && { support_on_build_plate_only: "1" }),
   }, null, 1);
 }
 
@@ -324,6 +326,6 @@ ${ks.map((k) => `<model_instance>
     "_rels/.rels": strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
     "3D/3dmodel.model": strToU8(model),
     "Metadata/model_settings.config": strToU8(settings),
-    "Metadata/project_settings.config": strToU8(projectSettings(colors, parts.some((p) => p.supports), towers, nozzle)),
+    "Metadata/project_settings.config": strToU8(projectSettings(colors, parts.some((p) => p.supports) && (parts.some((p) => p.supports === "plate") ? "plate" : true), towers, nozzle)),
   }));
 }
