@@ -912,4 +912,12 @@ test("flexi: a lying body is cut into linked segments with hidden joints that ne
   mesh.merge();
   assert.equal(new w.Manifold(mesh).decompose().length, r.joints.length + 1);
   assert.equal(bounds([r.mesh]).min[2] >= -1e-6, true);
+  // Chosen places: kept where they fit, the rest left out with a note; the layout says where each one is.
+  const auto = r.layout.joints.map((j) => j.at);
+  assert.ok(auto.every((t, i) => t > 0 && t < 1 && (!i || t > auto[i - 1])));
+  const c = flexify(snake, { flexiGap: 0.4, flexiJoints: [0.4, 0.42, 0.7, 0.01] });
+  assert.deepEqual(c.layout.joints.map((j) => Math.round(j.at * 100)), [40, 70]);
+  assert.ok(c.notes.some((n) => n.level === "warn" && /left out/.test(n.text) && /too close/.test(n.text)));
+  assert.ok(isSolid(c.mesh));
+  assert.throws(() => flexify(snake, { flexiJoints: [0.005] }), /none of the chosen/);
 });

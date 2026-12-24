@@ -28,15 +28,22 @@
       <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="redoCancel" class="ghost" hidden title="Back to editing, nothing changed"><span class="i">close</span> Cancel</button><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
       <div id="editNote" class="editNote" hidden><span class="i">edit</span><span>Editing <b id="editName"></b> <span class="muted">· Undo goes back</span></span></div>
 
-      <div id="kinds" class="seg4">
+      <div id="kinds" class="seg5">
         <button type="button" data-kind="design" class="kind on" title="Claude designs it in CAD from your words"><span class="i">architecture</span><b>Design</b></button>
         <button type="button" data-kind="art" class="kind" title="A picture becomes raised color art"><span class="i">palette</span><b>Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind" title="An image-to-3D AI sculpts a figure from photos"><span class="i">toys</span><b>Figure</b></button>
         <button type="button" data-kind="belt" class="kind" title="A championship belt of hinged plates, with keys for your art pieces"><span class="i">extension</span><b>Belt</b></button>
+        <button type="button" data-kind="joints" class="kind" title="Add print-in-place joints to a figure you already made, so it wiggles"><span class="i">layers</span><b>Joints</b></button>
       </div>
-      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span><span data-for="belt">Hinged plates on filament pins; art pieces glue on.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
+      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span><span data-for="belt">Hinged plates on filament pins; art pieces glue on.</span><span data-for="joints">Make a figure you already have flexible: pick it, then place the joints.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
 
-      <label>Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
+      <div data-for="joints" class="group">
+        <div class="fieldHead"><span>Pick a figure <span class="muted">(a lying snake or dragon works best)</span></span></div>
+        <ul id="jointsPick" class="pickList"></ul>
+        <p class="muted" id="jointsPickNote"></p>
+      </div>
+
+      <label data-for="design art sculpt belt">Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
       <label class="promptLabel" data-for="design sculpt"><span data-for="design">Describe it</span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
         <textarea id="prompt" rows="2"></textarea></label>
@@ -141,7 +148,7 @@
         <p class="muted">Free and instant. Each picture becomes raised art sized to its plate (or the width you give), with a pocket that drops over the plate's key.</p>
       </div>
 
-      <div class="genBar"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button>
+      <div class="genBar" data-for="design art sculpt belt"><button class="primary wide" id="createBtn"><span class="i">view_in_ar</span> <span id="createText">Generate</span></button>
         <button type="button" class="wide ghost" id="saveNewBtn" hidden title="Make a separate new model with these settings; the open one stays as it is"><span class="i">content_copy</span> Save as new model</button></div>
     </form>
   </aside>
@@ -190,6 +197,24 @@
       <div id="adjustFields"></div>
       <button id="adjustBtn" class="wide">Rebuild with these</button>
     </details>
+
+    <div id="jointsBox" class="card editOnly" hidden>
+      <div class="cardHead"><span class="i">layers</span> Joints <span class="muted">print-in-place, free and instant</span></div>
+      <div class="muted">Joint type</div>
+      <div class="seg3" id="jointType">
+        <button type="button" data-joint="swivel" class="on" title="Bends side to side, hidden inside the body: snakes, dragon bodies and tails">Swivel<br><span class="muted">side to side</span></button>
+        <button type="button" data-joint="hinge" disabled title="Bends up and down: wings, a jaw. Comes after its test card prints well">Hinge<br><span class="muted">coming</span></button>
+        <button type="button" data-joint="ball" disabled title="Turns any way: legs. Comes after its test card prints well">Ball<br><span class="muted">coming</span></button>
+      </div>
+      <p class="muted" id="jointsNote"></p>
+      <div id="jointList"></div>
+      <div class="grid3"><label>Gap (mm)<select id="jointGap" title="Room between the moving parts: the pair from your joint test card that moved freely"><option>0.3</option><option>0.4</option><option>0.5</option><option>0.6</option></select></label>
+        <label>Bend (°)<select id="jointBend" title="How far each joint bends either way before it stops"><option>15</option><option>20</option><option>30</option><option>45</option></select></label>
+        <label>Spacing (mm)<input id="jointSpacing" type="number" min="0" max="80" title="For suggested joints: the length of each segment. 0 = about the body's width"></label></div>
+      <button id="jointsGo" class="primary wide"><span class="i">view_in_ar</span> <span id="jointsGoText">Add joints</span></button>
+      <div class="grid2"><button id="jointsAuto" title="Let the app place the joints again from the body's shape"><span class="i">auto_awesome</span> Suggest again</button>
+        <button id="jointsOff" title="Back to one solid piece (Undo brings the joints back)"><span class="i">close</span> Remove joints</button></div>
+    </div>
 
     <div id="printBox" class="card viewOnly">
       <div class="cardHead"><span class="i">schedule</span> Print</div>

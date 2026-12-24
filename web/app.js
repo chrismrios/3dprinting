@@ -8,6 +8,8 @@ import { arrange, bindControls } from "./gallery.js";
 const $ = (s) => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const viewer = createViewer($("#viewer"));
+// The joints on the open figure while they are being placed: [{ at, w, h, p?, pending? }] (Add joints).
+const joints = { v: null, layout: null, list: null };
 const state = { kind: "design", settings: null, project: null, version: null, job: null, pics: [], picsByKind: {}, chatPics: [] };
 const KIND_ICON = { design: "architecture", art: "palette", sculpt: "toys", belt: "extension" };
 const KIND_NAME = { design: "Design", art: "Raised art", sculpt: "Figure", belt: "Belt" };
@@ -62,7 +64,7 @@ function showPics(list, box) {
     el("button", { type: "button", textContent: "×", title: "Remove", onclick: () => { list.splice(i, 1); showPics(list, box); } }))));
   if (box.id === "picList") updateEngine();
 }
-const MAX_PICS = { design: 4, art: 1, sculpt: 4, belt: 0 };
+const MAX_PICS = { design: 4, art: 1, sculpt: 4, belt: 0, joints: 0 };
 /** Pictures can be dropped on the form's drop box or on the chat box, as well as chosen. */
 const isPicture = (f) => /^image\/(png|jpeg|webp)$/.test(f.type);
 function dropTarget(zone, onFiles) {
@@ -87,6 +89,7 @@ const BOX = {
   art: { hint: "e.g. our corgi Neville in a Santa hat, holly around him", ai: "Picture prompt for Gemini" },
   sculpt: { hint: "e.g. a cartoon corgi sitting, orange and white", ai: "Picture prompts for Gemini" },
   belt: { hint: "", ai: "" },
+  joints: { hint: "", ai: "" },
 };
 const boxText = {};
 let undoText = null;
@@ -229,6 +232,7 @@ function setKind(kind) {
   $("#pics").multiple = MAX_PICS[kind] > 1;
   updateEngine();
   if (typeof showEditMode === "function" && $("#editNote")) showEditMode();
+  if (kind === "joints") guard(async () => { await loadLibrary(); drawJointsPick(); })();
 }
 function updateEngine() {
   const engine = $("#engine").value, tier = state.settings?.engines?.[engine];
@@ -399,6 +403,7 @@ function setMode(mode) {
   $("#redoCancel").hidden = !(open && mode === "redo");
   document.body.classList.toggle("viewing", open && mode !== "redo");
   if (open) $("#editWhat").textContent = `${state.project.name} v${state.version.n}`;
+  if (joints.v) drawJoints(); // the rings to click are shown only while editing
 }
 $("#editBtn").onclick = () => setMode("edit");
 $("#doneBtn").onclick = () => setMode("view");
@@ -426,7 +431,7 @@ async function showVersion(v) {
   setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; $("#viewModes").hidden = true; viewer.setBeds(null); showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); return viewer.show([]); }
+  if (!v) { $("#dims").hidden = true; $("#viewModes").hidden = true; viewer.setBeds(null); showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); joints.v = null; viewer.setJoints(null); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -480,6 +485,7 @@ async function showVersion(v) {
   showHoleHandle(v);
   $("#script").value = v.hasScript ? (await api(`projects/${state.project.id}/v/${v.n}`)).script : "";
   showAdjust(v, parts);
+  showJoints(v);
   showLayout(v, parts);
   showNozzle(v);
 }
@@ -694,8 +700,6 @@ const ADJUST = {
   sculpt: (painted) => [
     ["heightMm", "Size (mm)", { min: 10, max: 250 }],
     ["sizeBy", "Size is the", [["height", "Height (standing figure)"], ["length", "Longest side (lying snake, plaque)"]]],
-    ["flexi", "Flexi joints", [["false", "Off"], ["true", "On: wiggles side to side (lying snake, dragon body)"]]],
-    ["flexiGap", "Flexi gap (mm)", { min: 0.3, max: 0.6, step: 0.1 }], ["flexiSpacingMm", "Segment length (mm, 0 = auto)", { min: 0, max: 80 }],
     ...(painted ? [["colors", "Colors", [["4", "Up to 4"], ["3", "Up to 3"], ["2", "2"], ["1", "1 (plain)"]]]] : []),
     ["plaque", "Lay flat", [["off", "No (standing figure)"], ["front", "Plaque: face up, flat back"], ["flip", "Plaque: other side up"]]],
     ["baseCutMm", "Flat base cut (mm)", { min: 0, max: 30, step: 0.5 }], ["rotateZ", "Turn (°)", { min: -180, max: 180, step: 15 }],
@@ -730,9 +734,6 @@ function showAdjust(v, parts) {
     if (key === "hangSlot") value = String(v.params?.hangSlot !== false);
     if (key === "plaque") value = v.params?.plaque || "off";
     if (key === "sizeBy") value = v.params?.sizeBy || "height";
-    if (key === "flexi") value = String(!!v.params?.flexi);
-    if (key === "flexiGap") value = v.params?.flexiGap ?? 0.4;
-    if (key === "flexiSpacingMm") value = v.params?.flexiSpacingMm ?? 0;
     const now = String(value ?? v.params?.[key] ?? "");
     const input = Array.isArray(opts)
       ? el("select", {}, ...opts.map(([val, text]) => el("option", { value: val, textContent: text })))
@@ -775,6 +776,85 @@ $("#adjustBtn").onclick = guard(async () => {
   await openProject(done.projectId, done.n);
   toast("Rebuilt. Undo goes back");
 });
+
+// ---------- joints (Add joints) ----------
+/** Create → Joints: the figures to add joints to. Each opens for editing with the Joints card ready. */
+function drawJointsPick() {
+  const figs = lib.all.filter((p) => p.kind === "sculpt" && !p.archived && p.latest);
+  $("#jointsPickNote").textContent = figs.length ? "Joints are added as a new version of the figure, so the one you pick stays as it is." : "No figures yet: make one with Figure first. A snake or dragon lying flat works best.";
+  $("#jointsPick").replaceChildren(...figs.map((p) => el("li", { title: `Add joints to ${p.name}`, onclick: guard(async () => {
+    await openProject(p.id, undefined, "edit");
+    $("#jointsBox").scrollIntoView({ behavior: "smooth", block: "start" });
+  }) }, thumbImage(p, "libthumb"), el("div", {}, el("b", { textContent: p.name }), el("div", { className: "muted", textContent: p.versions > 1 ? `${p.versions} versions, joints go on the latest` : "" })))));
+}
+function showJoints(v) {
+  const p = v.params || {}, fits = v.mode === "sculpt" && (p.plaque || "off") === "off";
+  $("#jointsBox").hidden = !fits;
+  if (!fits) { joints.v = null; return viewer.setJoints(null); }
+  const pick = (sel, val) => { if (![...$(sel).options].some((o) => o.value === val)) $(sel).append(el("option", { textContent: val })); $(sel).value = val; };
+  pick("#jointGap", String(p.flexiGap ?? 0.4));
+  pick("#jointBend", String(p.flexiBend ?? 30));
+  $("#jointSpacing").value = p.flexiSpacingMm || "";
+  joints.v = v;
+  joints.layout = p.flexi ? p.flexiLayout || null : null;
+  joints.list = joints.layout ? joints.layout.joints.map((j) => ({ ...j })) : [];
+  drawJoints();
+}
+const jointSettings = () => ({ flexiGap: +$("#jointGap").value, flexiBend: +$("#jointBend").value, flexiSpacingMm: +$("#jointSpacing").value || 0 });
+function jointsChanged() {
+  const p = joints.v.params || {}, was = (joints.layout?.joints || []).map((j) => j.at).join(), now = joints.list.map((j) => j.at).join(), s = jointSettings();
+  return was !== now || s.flexiGap !== (p.flexiGap ?? 0.4) || s.flexiBend !== (p.flexiBend ?? 30);
+}
+function drawJoints() {
+  const v = joints.v, p = v.params || {}, L = joints.layout, editing = $("#right").dataset.mode === "edit";
+  $("#jointsAuto").hidden = $("#jointsOff").hidden = !p.flexi;
+  $("#jointsGo").disabled = false;
+  if (!p.flexi || !L) {
+    $("#jointsNote").textContent = p.flexi ? "No joints fit this version: see the notes above. A bigger size, or Size is the: Longest side for a lying figure, gives the body more room."
+      : "The joints are placed for you from the figure's shape, then shown on the model as rings you can add to or take away. They're added as a new version, so this one stays as it is.";
+    $("#jointsGoText").textContent = p.flexi ? "Try again" : "Add joints";
+    $("#jointList").replaceChildren();
+    return viewer.setJoints(null);
+  }
+  const list = joints.list, changed = jointsChanged();
+  $("#jointsNote").textContent = `${list.length} joint${list.length === 1 ? "" : "s"}, measured from the head. Click the body to add a joint, click a ring to take it away, then Rebuild.${list.some((j) => j.pending) ? " Orange rings aren't built yet." : ""}`;
+  $("#jointList").replaceChildren(...list.map((j, i) => el("span", { className: `chip${j.pending ? " pending" : ""}`, title: j.pending ? "Not built yet" : `Built, ${Math.round((j.size || 1) * 100)}% of full size` },
+    `${Math.round(j.at * L.length)} mm`, el("button", { type: "button", title: "Take this joint away", onclick: () => removeJoint(i) }, icon("close")))));
+  $("#jointsGoText").textContent = "Rebuild joints";
+  $("#jointsGo").disabled = !changed;
+  viewer.setJoints(editing ? { origin: L.origin, dir: L.dir, length: L.length, rings: list, onAdd: addJoint, onRemove: removeJoint } : null);
+}
+function addJoint(at) {
+  // Drawn the size of the nearest built joint until it is built.
+  const near = joints.layout.joints.reduce((a, j) => (!a || Math.abs(j.at - at) < Math.abs(a.at - at) ? j : a), null);
+  joints.list.push({ at: Math.round(at * 1e4) / 1e4, w: near?.w || 10, h: near?.h || 8, pending: true });
+  joints.list.sort((a, b) => a.at - b.at);
+  drawJoints();
+}
+function removeJoint(i) {
+  joints.list.splice(i, 1);
+  drawJoints();
+}
+$("#jointGap").onchange = $("#jointBend").onchange = () => joints.v && drawJoints();
+async function rebuildJoints(changes, asNew) {
+  const v = joints.v;
+  const done = await run({ mode: "tune", projectId: state.project.id, n: v.n, changes, ...(asNew && { asNew: true }) });
+  await openProject(done.projectId, done.n, "edit");
+  return done;
+}
+$("#jointsGo").onclick = guard(async () => {
+  const p = joints.v.params || {};
+  if (!p.flexi) {
+    const done = await rebuildJoints({ flexi: true, flexiJoints: null, ...jointSettings() }, true);
+    return toast(`Joints added as v${done.n}. Click the body to add one, a ring to take one away`);
+  }
+  if (!joints.layout) { await rebuildJoints({ flexi: true, flexiJoints: null, ...jointSettings() }); return toast("Rebuilt. Undo goes back"); }
+  if (!joints.list.length) throw new Error("Add a joint first, or use Remove joints");
+  await rebuildJoints({ flexi: true, flexiJoints: joints.list.map((j) => j.at), ...jointSettings() });
+  toast("Joints rebuilt. Undo goes back");
+});
+$("#jointsAuto").onclick = guard(async () => { await rebuildJoints({ flexi: true, flexiJoints: null, ...jointSettings() }); toast("Joints placed again from the body's shape. Undo goes back"); });
+$("#jointsOff").onclick = guard(async () => { await rebuildJoints({ flexi: false }); toast("Joints removed. Undo brings them back"); });
 
 async function showChat() {
   const messages = await api(`projects/${state.project.id}/chat`);

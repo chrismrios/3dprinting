@@ -58,6 +58,27 @@ export function createViewer(host) {
   };
   renderer.domElement.addEventListener("pointerup", release);
   renderer.domElement.addEventListener("pointercancel", release);
+  // Joint rings (Add joints): a click (not a drag) on a ring removes it, a click on the model adds one there.
+  let joints = null, down = null;
+  const jointGroup = new THREE.Group();
+  scene.add(jointGroup);
+  renderer.domElement.addEventListener("pointerdown", (e) => { down = joints && !dragging ? [e.clientX, e.clientY] : null; });
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!joints || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    aim(e);
+    const ring = ray.intersectObjects(jointGroup.children.map((g) => g.userData.grip))[0];
+    if (ring) return joints.onRemove?.(ring.object.userData.i);
+    const hit = ray.intersectObject(model, true)[0];
+    if (!hit) return;
+    const { origin: [ox, oy], dir: [dx, dy], length } = joints;
+    const at = ((hit.point.x - ox) * dx + (hit.point.y - oy) * dy) / length;
+    if (at > 0 && at < 1) joints.onAdd?.(at);
+  });
+  renderer.domElement.addEventListener("pointermove", (e) => {
+    if (!joints || dragging || e.buttons) return;
+    aim(e);
+    renderer.domElement.style.cursor = ray.intersectObjects(jointGroup.children.map((g) => g.userData.grip)).length ? "pointer" : ray.intersectObject(model, true).length ? "crosshair" : "";
+  });
   controls.addEventListener("change", draw);
   new ResizeObserver(() => {
     const { clientWidth: w, clientHeight: h } = host;
@@ -113,6 +134,32 @@ export function createViewer(host) {
         g.material.opacity = 0.45; g.material.transparent = true;
         scene.add(g); extra.push(g);
       }
+      draw();
+    },
+    /**
+     * Rings standing across a lying body where its joints are: { origin, dir, length, rings: [{ at, w, h, pending }],
+     * onAdd(at), onRemove(i) }, or null for none. at is the fraction of the body's length from origin along dir.
+     */
+    setJoints(j) {
+      for (const g of jointGroup.children) g.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+      jointGroup.clear();
+      joints = j;
+      if (!j) { renderer.domElement.style.cursor = ""; return draw(); }
+      j.rings.forEach((r, i) => {
+        const g = new THREE.Group(), size = Math.max(r.w, r.h) / 2 + 1.5;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(size, 0.7, 10, 48), new THREE.MeshBasicMaterial({ color: r.pending ? 0xf59e0b : 0x16a34a, depthTest: false, transparent: true, opacity: 0.9 }));
+        const grip = new THREE.Mesh(new THREE.CylinderGeometry(size + 1, size + 1, 4, 24), new THREE.MeshBasicMaterial({ visible: false }));
+        ring.renderOrder = 10;
+        ring.rotation.y = Math.PI / 2; // the ring's face looks along x, the body's line once the group is turned
+        grip.rotation.z = Math.PI / 2;
+        grip.userData.i = i;
+        g.add(ring, grip);
+        g.userData.grip = grip;
+        const d = r.at * j.length;
+        g.position.set(r.p ? r.p[0] : j.origin[0] + j.dir[0] * d, r.p ? r.p[1] : j.origin[1] + j.dir[1] * d, r.h / 2);
+        g.rotation.z = Math.atan2(j.dir[1], j.dir[0]);
+        jointGroup.add(g);
+      });
       draw();
     },
     /** A ring to drag along X over a point of the model (a hang hole): onDrag(dx) while moving, onDrop(dx) on release. */

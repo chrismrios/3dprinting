@@ -515,11 +515,12 @@ export function buildSculpt(src, input) {
     if (!isSolid(mesh)) mesh = solid(mesh);
   }
   // Flexi: cut into linked segments with hidden joints. Supports only from the plate, never inside a joint.
-  let flexed = false;
+  let flexed = false, layout = null;
+  delete params.flexiLayout;
   if (params.flexi && !turn) {
     try {
       const f = flexify(mesh, params);
-      mesh = f.mesh; flexed = true;
+      mesh = f.mesh; flexed = true; layout = f.layout;
       if (CP) {
         const c = Math.cos((f.move.turnZ * Math.PI) / 180), sn = Math.sin((f.move.turnZ * Math.PI) / 180);
         for (let v = 0; v < CP.length; v += 3) {
@@ -536,6 +537,14 @@ export function buildSculpt(src, input) {
   if (turn && params.hangSlot) part = hangPlaque(part, notes);
   const before = bounds([part]).min;
   seat([part]);
+  if (layout) {
+    // Where the joints sit on the plate, so the app can draw them and turn a click on the body into a joint place.
+    const after = bounds([part]).min, dx = after[0] - before[0], dy = after[1] - before[1], r2 = (v) => Math.round(v * 100) / 100;
+    params.flexiLayout = {
+      length: r2(layout.length), origin: [r2(layout.origin[0] + dx), r2(layout.origin[1] + dy)], dir: layout.dir.map((v) => Math.round(v * 1e5) / 1e5),
+      joints: layout.joints.map((j) => ({ at: Math.round(j.at * 1e4) / 1e4, size: r2(j.size), p: [r2(j.p[0] + dx), r2(j.p[1] + dy)], w: r2(j.w), h: r2(j.h) })),
+    };
+  }
   if (CP) {
     const after = bounds([part]).min, shift = [0, 1, 2].map((k) => after[k] - before[k]);
     for (let v = 0; v < CP.length; v++) CP[v] += shift[v % 3];

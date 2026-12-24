@@ -63,6 +63,16 @@ details.card > summary { margin:-2px 0; }
 .seg2, .seg3 { display:grid; gap:6px; margin:6px 0; }
 .seg3 { grid-template-columns:repeat(3, 1fr); }
 .seg4 { display:grid; gap:6px; margin:6px 0; grid-template-columns:repeat(4, 1fr); }
+.seg5 { display:grid; gap:6px; margin:6px 0; grid-template-columns:repeat(5, 1fr); }
+#jointType button { line-height:1.25; padding:6px 4px; font-size:12px; }
+.pickList { list-style:none; margin:6px 0; padding:0; display:grid; gap:6px; max-height:60vh; overflow:auto; }
+.pickList li { display:flex; gap:10px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:var(--r); cursor:pointer; }
+.pickList li:hover { border-color:var(--muted); }
+.pickList img, .pickList .noThumb { width:48px; height:48px; object-fit:contain; flex:none; }
+#jointList { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+#jointList .chip { display:inline-flex; align-items:center; gap:2px; padding:2px 4px 2px 8px; border-radius:12px; border:1px solid var(--line); font-size:12px; }
+#jointList .chip.pending { border-color:#f59e0b; }
+#jointList .chip button { padding:0 2px; min-height:0; border:0; background:none; }
 .seg2 { grid-template-columns:1fr 1fr auto; }
 .seg2 button { font-size:12px; padding:7px 6px; white-space:normal; }
 button.on { border-color:var(--accent) !important; box-shadow:inset 0 0 0 1px var(--accent); background:var(--accent-soft); }

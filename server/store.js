@@ -230,7 +230,7 @@ const describe = (data) => ({
  * The user's own color choices (Change a color, in the model's color list): original color → the one they picked,
  * all lower case. Kept with the version, so a rebuild (Adjust, Update) that draws the original colors again keeps them.
  */
-const recolorParts = (parts, map) => !map || !Object.keys(map).length ? parts : parts.map((p) => ({
+export const recolorParts = (parts, map) => !map || !Object.keys(map).length ? parts : parts.map((p) => ({
   ...p, color: map[p.color.toLowerCase()] ?? p.color,
   ...(p.palette && { palette: Object.fromEntries(Object.entries(p.palette).map(([k, c]) => [k, map[String(c).toLowerCase()] ?? c])) }),
 }));

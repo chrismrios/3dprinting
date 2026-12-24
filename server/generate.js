@@ -308,6 +308,14 @@ async function tune(job, emit) {
   if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
   emit({ type: "status", text: "Rebuilding…" });
   const built = await (carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...changes }) : art ? buildRelief(src.image, { ...meta.params, nozzle: meta.nozzle || meta.params?.nozzle, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
+  if (job.asNew) {
+    // A new version beside the one it came from (Add joints): the original stays as it was.
+    const v = store.addVersion(projectId, {
+      mode: meta.mode, parent: +n, prompt: meta.prompt || "", model: meta.model || null, summary: meta.summary || "", checks: built.checks,
+      engine: meta.engine || null, ...(meta.nozzle && { nozzle: meta.nozzle }), ...(meta.recolor && { recolor: meta.recolor }),
+    }, { parts: store.recolorParts(built.parts, meta.recolor), png: built.png, params: built.params, images, source: src });
+    return emit({ type: "done", projectId, n: v.n, changed: true });
+  }
   store.replaceVersion(projectId, n, { summary: meta.summary, checks: built.checks }, { parts: built.parts, png: built.png, params: built.params });
   emit({ type: "done", projectId, n: +n, changed: true });
 }
@@ -334,7 +342,7 @@ async function chat(job, emit, signal) {
     const art = meta.mode === "relief", carved = art && meta.params?.type === "sculpted";
     const r = await askSettings({
       what: carved ? "a one-color sculpted relief plaque carved from a picture" : art ? "a picture turned into raised or flat color artwork" : "a sculpted figure made by an image-to-3D AI",
-      schema: carved ? SCULPTED_PARAMS : art ? artSchema() : SCULPT_PARAMS, current: meta.params || {}, request: message, chatLog,
+      schema: carved ? SCULPTED_PARAMS : art ? artSchema() : SCULPT_PARAMS, current: { ...meta.params, flexiLayout: undefined }, request: message, chatLog,
       images: [...images, ...attached], model: job.model, emit, signal,
     });
     reply = r.text;

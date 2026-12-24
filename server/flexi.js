@@ -72,10 +72,13 @@ export const FLEXI_PARAMS = {
   flexiGap: "flexi joint gap in mm, 0.3-0.6 (0.4 default; use the winning pair of the joint test card)",
   flexiSpacingMm: "flexi: length of each segment in mm, 0 = automatic (about the body's width)",
   flexiBend: "flexi: how far each joint bends either way in degrees, 15-45",
+  flexiJoints: "flexi: where the joints go, as a list of fractions of the body's length from the head (0-1), or null to place them automatically",
 };
 export function flexiParams(p = {}) {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : d);
-  return { flexi: p.flexi === true || p.flexi === "true", flexiGap: num(p.flexiGap, 0.3, 0.6, 0.4), flexiSpacingMm: num(p.flexiSpacingMm, 0, 80, 0), flexiBend: num(p.flexiBend, 15, 45, 30) };
+  // Chosen joint places: fractions of the body's length from the head end (so they hold when the size changes).
+  const list = Array.isArray(p.flexiJoints) ? [...new Set(p.flexiJoints.map(Number).filter((t) => Number.isFinite(t) && t > 0 && t < 1).map((t) => Math.round(t * 1e4) / 1e4))].sort((a, b) => a - b).slice(0, 60) : null;
+  return { flexi: p.flexi === true || p.flexi === "true", flexiGap: num(p.flexiGap, 0.3, 0.6, 0.4), flexiSpacingMm: num(p.flexiSpacingMm, 0, 80, 0), flexiBend: num(p.flexiBend, 15, 45, 30), flexiJoints: list };
 }
 
 /**
@@ -83,7 +86,7 @@ export function flexiParams(p = {}) {
  * The mesh comes back laid along the plate's diagonal when it is too long to lie straight.
  */
 export function flexify(mesh, opts = {}) {
-  const { flexiGap: gap, flexiSpacingMm: spacing, flexiBend: bend } = flexiParams({ ...opts, flexi: true });
+  const { flexiGap: gap, flexiSpacingMm: spacing, flexiBend: bend, flexiJoints: chosen } = flexiParams({ ...opts, flexi: true });
   const notes = [];
   // Long axis in the plate's plane (principal direction of the vertices), turned onto x.
   const P = mesh.positions, n = P.length / 3;
@@ -125,17 +128,13 @@ export function flexify(mesh, opts = {}) {
   const st = sections(m, b.min[0], b.max[0], 1);
   // Where joints may go: lying body (not much taller than wide), on the plate, thick enough for the smallest joint.
   const ok = (s) => s.area && s.z0 < 0.5 && s.h < 1.6 * s.w && s.h >= 4.6 && s.w >= 6;
-  let first = st.findIndex((s, i) => ok(s) && st.slice(i, i + 6).every(ok));
-  if (first < 0) throw new Error("no part of this model lies flat and thick enough for flexi joints (it needs a body at least 5 mm tall and 6 mm wide lying on the plate)");
   const joints = [];
   const at = (x) => st[clamp(Math.round(x - st[0].x), 0, st.length - 1)];
-  let x = st[first].x + at(st[first].x).w / 2 + 2;
-  while (x < b.max[0]) {
+  // The biggest joint that fits the body at x (smaller where it tapers), or null where even the smallest breaks through.
+  const fit = (x) => {
     const s = at(x);
-    if (!ok(s)) { if (joints.length) break; x += 1; continue; }
+    if (!ok(s)) return null;
     const rho = s.w / 2 + 0.6;
-    // Size from the body here: as big as fits, smaller where it tapers, none where even the smallest breaks through.
-    let placed = null;
     for (let k = Math.min(1, s.h / 10.5, s.w / 12); k >= 0.45; k -= 0.05) {
       const jp = jointPieces({ rho, wLow: s.wLow, s: k, gap, bend });
       if (!jp) continue;
@@ -143,11 +142,32 @@ export function flexify(mesh, opts = {}) {
       const recess = frame(jp.recess), tongue = frame(jp.tongue).translate([0, 0, 0.05]); // lifted off the shared plate face, which is not "outside"
       const out = recess.subtract(m).volume() + tongue.subtract(m).volume() * 0.25;
       recess.delete(); tongue.delete();
-      if (out < 0.8 && jp.top + 0.8 <= s.h) { placed = { x, yc: s.yc, rho, s: k, jp }; break; }
+      if (out < 0.8 && jp.top + 0.8 <= s.h) return { x, yc: s.yc, rho, s: k, jp, w: s.w, h: s.h };
     }
-    if (!placed) { if (joints.length) break; x += 1; continue; }
-    joints.push(placed);
-    x += Math.max(spacing || 0, 2 * rho + 3, s.w * 1.15);
+    return null;
+  };
+  if (chosen) {
+    // The user's own places, each checked: too thin, too close to the joint before, or not lying flat is skipped.
+    const skipped = [];
+    for (const t of chosen) {
+      const x = b.min[0] + t * L, prev = joints.at(-1), mm = Math.round(t * L);
+      if (prev && x - prev.x < prev.rho + at(x).w / 2 + 2.6) { skipped.push(`${mm} mm (too close to the joint before)`); continue; }
+      const j = fit(x);
+      const s = at(x), lying = s.area && s.z0 < 0.5 && s.h < 1.6 * s.w;
+      if (j) joints.push(j); else skipped.push(`${mm} mm (${lying || (s.area && s.w < 6) ? "too thin there" : "not part of the lying body"})`);
+    }
+    if (skipped.length) notes.push({ level: "warn", text: `Joint${skipped.length > 1 ? "s" : ""} left out at ${skipped.join(", ")} from the head` });
+    if (!joints.length) throw new Error("none of the chosen joint places fits: pick places on the thicker, lying part of the body");
+  } else {
+    const first = st.findIndex((s, i) => ok(s) && st.slice(i, i + 6).every(ok));
+    if (first < 0) throw new Error("no part of this model lies flat and thick enough for flexi joints (it needs a body at least 5 mm tall and 6 mm wide lying on the plate)");
+    let x = st[first].x + at(st[first].x).w / 2 + 2;
+    while (x < b.max[0]) {
+      const placed = fit(x);
+      if (!placed) { if (joints.length) break; x += 1; continue; }
+      joints.push(placed);
+      x += Math.max(spacing || 0, 2 * placed.rho + 3, placed.w * 1.15);
+    }
   }
   if (!joints.length) throw new Error("the body is too thin for even the smallest flexi joint; make the model bigger or generate a thicker body");
   // Segments: each joint splits what lies past it (its nose side) from what lies before it (with the gap taken off).
@@ -188,5 +208,11 @@ export function flexify(mesh, opts = {}) {
   if (Math.min(...sizes) < 0.95) notes.push({ level: "ok", text: `Joints shrink with the body: the smallest is ${Math.round(Math.min(...sizes) * 100)}% of full size` });
   // How the figure moved, for anything that must follow it (its colors): a shift, then a turn about z.
   const move = { shift: [-mx, -my], turnZ };
-  return { mesh: out, notes, move, joints: joints.map((j) => ({ x: j.x, size: j.s })) };
+  // Where the joints and the body's line ended up, for drawing them on the model and picking new places on it.
+  const r = ((angle + turnZ) * Math.PI) / 180, cs = Math.cos(r), sn = Math.sin(r), turn = (x, y) => [x * cs - y * sn, x * sn + y * cs];
+  const layout = {
+    length: L, origin: turn(b.min[0], 0), dir: turn(1, 0),
+    joints: joints.map((j) => ({ at: (j.x - b.min[0]) / L, size: j.s, p: turn(j.x, j.yc), w: j.w, h: j.h })),
+  };
+  return { mesh: out, notes, move, layout, joints: joints.map((j) => ({ x: j.x, size: j.s })) };
 }
