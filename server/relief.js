@@ -1,6 +1,6 @@
 // Image -> flat multi-color plaque, token or magnet. Runs locally; no AI involved.
 import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors.js";
-import { seat, bounds, checkPrintability, openEdges } from "./mesh.js";
+import { seat, bounds, checkPrintability, openEdges, BED } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
 import { keyPocket, artBase, magnetSpots as keyMagnetSpots } from "./beltkey.js";
@@ -428,7 +428,7 @@ export function buildRelief(image, input) {
       }
     for (let y = 0; y < ah; y++) for (let x = 0; x < aw; x++) if (art[y * aw + x] >= 0) labels[(y + padTop) * w + x + padX] = art[y * aw + x];
   }
-  if (cell * h > 250 || cell * w > 256) throw new Error("the model is too big for the bed at this width; reduce the width");
+  if (cell * h > BED.y - 6 || cell * w > BED.x) throw new Error("the model is too big for the bed at this width; reduce the width");
   let hole = null; // its center, in cells
   if (holeDia > 0 && hang === "inside") hole = punchHole(labels, w, h, cell, holeDia, holeX, notes);
 
@@ -453,7 +453,7 @@ export function buildRelief(image, input) {
   // The loop goes on after the clean-up, so it takes the cleaned edge color (the fringe of a picture can differ).
   if (holeDia > 0 && hang === "tab") {
     ({ labels, h, hole } = addLoop(labels, w, h, cell, holeDia, holeX, colors.length, notes));
-    if (cell * h > 250) throw new Error("the model is too big for the bed with the hang loop; reduce the width");
+    if (cell * h > BED.y - 6) throw new Error("the model is too big for the bed with the hang loop; reduce the width");
   }
   const count = colors.map((_, c) => labels.filter((v) => v === c).length);
   const rimCount = colors.map(() => 0);

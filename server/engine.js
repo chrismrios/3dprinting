@@ -22,7 +22,7 @@ function plateSizeCheck(parts, checks) {
   if (i < 0 || checks[i].level === "ok") return checks;
   const { plates, pieces, tooBig } = platePlan(parts);
   if (tooBig || plates < 2) return checks;
-  checks[i] = { level: "ok", text: `Every piece fits the P2S's ${BED.x} mm plate: the ${pieces} pieces print on ${plates} plates` };
+  checks[i] = { level: "ok", text: `Every piece fits the ${BED.name}'s ${BED.x} × ${BED.y} mm plate: the ${pieces} pieces print on ${plates} plates` };
   return checks;
 }
 

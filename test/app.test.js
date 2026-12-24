@@ -921,3 +921,22 @@ test("flexi: a lying body is cut into linked segments with hidden joints that ne
   assert.ok(isSolid(c.mesh));
   assert.throws(() => flexify(snake, { flexiJoints: [0.005] }), /none of the chosen/);
 });
+
+test("printers: each printer's project uses its own Bambu profiles and build plate", async () => {
+  const { write3MF, platePlan } = await import("../server/threemf.js");
+  const { withBed, BED } = await import("../server/mesh.js");
+  const { PRINTERS } = await import("../server/printers.js");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const { parts: long } = await runScript(`b = box(300, 40, 10, at=(0, 0, 5))`);
+  assert.ok(platePlan(long).tooBig, "300 mm is too long for a 256 mm plate");
+  withBed("h2d", () => assert.ok(!platePlan(long).tooBig, "but fits the H2D's 350 mm plate"));
+  assert.equal(BED.id, "p2s", "the plate goes back to the printer in Settings");
+  const { parts: small } = await runScript(`b = box(20, 20, 10, at=(0, 0, 5))`);
+  for (const [id, p] of Object.entries(PRINTERS)) for (const nozzle of ["0.4", "0.2"]) {
+    const zip = unzipSync(write3MF(small, "cube", { printer: id, nozzle }));
+    const settings = JSON.parse(strFromU8(zip["Metadata/project_settings.config"]));
+    assert.equal(settings.printer_model, p.machine, id);
+    assert.equal(settings.printable_area[2].trim(), `${p.bed.x}x${p.bed.y}`, id);
+    assert.ok(settings.nozzle_diameter.every((d) => d === nozzle), `${id} ${nozzle}`);
+  }
+});

@@ -4,10 +4,11 @@
 import { askClaude } from "./llm.js";
 import { extractJson } from "./generate.js";
 import { myMagnet, magnetNote } from "./store.js";
+import { BED } from "./mesh.js";
 
 const NOZZLE_MM = 0.4;
 
-const COMMON = `You write prompts for a person making 3D prints on a Bambu Lab P2S with a 4-color AMS (one nozzle, 0.4 mm).
+const common = () => `You write prompts for a person making 3D prints on a Bambu Lab ${BED.name} (${BED.x} × ${BED.y} mm plate) with a 4-color AMS (0.4 mm nozzle).
 Write in US English. Answer with one \`\`\`json block only, no other text. Tips are about the picture or the app settings only, never print order or slicer steps.`;
 
 // When the user leaves size or colors on Auto, the model chooses what suits the idea.
@@ -20,7 +21,7 @@ function system(kind, { sizeMm, colors }) {
     const size = sizeMm ? `about ${sizeMm} mm wide` : "of a size you choose for its use (keychain 35-50 mm, magnet or badge 50-70 mm, coaster 90-100 mm)";
     const thin = line ? `at least ${line}% of the image width (thinner disappears at ${sizeMm} mm)` : "at least 1 mm wide at the size you choose (about 2% of the width at 50 mm)";
     const count = colors ? `at most ${colors} solid color${colors > 1 ? "s" : ""}, fewer if the picture reads well with fewer` : AUTO_COLORS;
-    return `${COMMON}
+    return `${common()}
 The user will paste your prompt into Gemini to make a picture, then the app turns the picture into a flat,
 multi-color printed badge, coin, magnet, keychain or coaster ${size}.
 What prints well: flat vector art like an enamel pin or sticker; ${count} plus a plain white background;
@@ -32,7 +33,7 @@ JSON fields: "name" (2-4 words), "prompt" (one paragraph for Gemini, naming each
 "tips" (up to 3 short strings).`;
   }
   if (kind === "sculpt") {
-    return `${COMMON}
+    return `${common()}
 The user will paste your prompts into Gemini to make reference pictures of ONE character or object, then send them to an
 image-to-3D AI (Tripo) that builds a printable figure ${sizeMm ? `about ${sizeMm} mm tall` : "of a sensible height you choose (40-120 mm)"} from them. Tripo combines a front, a left side
 and a back view, so write three prompts that describe the SAME design identically (copy the description word for word
@@ -45,7 +46,7 @@ JSON fields: "name" (2-4 words), "prompts" ({"front", "side", "back"} each one p
 "engine" "draft" or "detailed", "color" true/false, "figColors" the number of colors (2-4), "heightMm" ${sizeMm || "number"}), "tips" (up to 3 short strings,
 e.g. mark the photos Front / Left side / Back in the app).`;
   }
-  return `${COMMON}
+  return `${common()}
 The user describes something to design; Claude in this app will model it in CAD (boxes, holders, stands, signs, parts).
 Write the prompt Claude should get: what it is and what it is for, key dimensions in millimetres (${sizeMm ? `about ${sizeMm} mm overall` : "choose a size that suits its use and what it must hold; estimate sensibly and say so when unsure"}),
 what it must fit (devices, screws, magnets with exact sizes if known), tolerances for fits (0.2-0.3 mm per side),

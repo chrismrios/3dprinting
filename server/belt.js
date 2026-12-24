@@ -7,7 +7,7 @@
 // piece has a matching pocket in its back (keyPocket), so it lands centred and straight even when it is bigger
 // than the plate.
 import { wasm } from "./manifold.js";
-import { checkPrintability, seat, volume } from "./mesh.js";
+import { checkPrintability, seat, volume, BED } from "./mesh.js";
 import { assignFilaments, rgb, hex, nearest } from "./colors.js";
 import { buildRelief } from "./relief.js";
 import { KEY, keyOutline, plateMagnets } from "./beltkey.js";
@@ -243,7 +243,7 @@ export function buildBelt(input = {}, art0 = {}) {
   const pins = joints.map((j) => Math.floor(j.len - CAP - 1));
   const checks = [...checkPrintability(all).filter((c) => !/build volume/.test(c.text)), ...notes];
   checks.unshift(plan.tooBig
-    ? { level: "error", text: "A piece is bigger than the printer's 256 mm plate: make it smaller" }
+    ? { level: "error", text: `A piece is bigger than the ${BED.name}'s ${BED.x} × ${BED.y} mm plate: make it smaller` }
     : { level: "ok", text: `${[plateCount && `${plateCount} plates`, artCount && `${artCount} art piece${artCount > 1 ? "s" : ""}`].filter(Boolean).join(" and ")}, printed on ${plan.plates} build plate${plan.plates > 1 ? "s" : ""}${p.build === "art" ? ` with the ${p.artNozzle} nozzle` : p.build === "plates" ? " with the 0.4 nozzle" : ""}` });
   if (p.build !== "art") checks.push({ level: "ok", text: `Pins: cut ${pins.length} pieces of 1.75 mm filament, ${pins.map((l) => `${l}`).join(", ")} mm, and push each in from the belt's bottom edge (the top of each hole is closed)` });
   if (art.count) {

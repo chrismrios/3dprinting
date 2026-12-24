@@ -5,7 +5,7 @@ import { MeshoptSimplifier } from "meshoptimizer";
 import { decodeImage, sample, pointGrid, reduceColors, photoPaints, smoothBorders } from "./paint.js";
 import { isSolid, ensureSolid, keepAbove } from "./solid.js";
 export { photoPaints };
-import { parseSTL, weld, bounds, seat, checkPrintability, openEdges } from "./mesh.js";
+import { parseSTL, weld, bounds, seat, checkPrintability, openEdges, BED } from "./mesh.js";
 import { area, inside } from "./polygons.js";
 import { apiKey } from "./store.js";
 import { keyhole } from "./sculpted.js";
@@ -128,7 +128,7 @@ export function readMesh(buf, filename = "") {
 // ---------- making it printable ----------
 
 export const SCULPT_PARAMS = {
-  heightMm: "size of the figure in mm, 10-250: its height, or its longest side with sizeBy length",
+  heightMm: "size of the figure in mm, 10 up to the printer's plate: its height, or its longest side with sizeBy length",
   sizeBy: '"height" (a standing figure) or "length" (sized by its longest side: a lying snake, a plaque)',
   rotateX: "tilt forward/back in degrees (-180..180), applied after standing it up",
   rotateY: "tilt sideways in degrees",
@@ -144,7 +144,7 @@ export const SCULPT_PARAMS = {
 export function sculptParams(p = {}) {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : d);
   return {
-    heightMm: num(p.heightMm, 10, 250, 80),
+    heightMm: num(p.heightMm, 10, 340, 80),
     rotateX: num(p.rotateX, -180, 180, 0), rotateY: num(p.rotateY, -180, 180, 0), rotateZ: num(p.rotateZ, -180, 180, 0),
     baseCutMm: num(p.baseCutMm, 0, 30, 1),
     color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : "#d8d8d8",
@@ -480,11 +480,11 @@ export function buildSculpt(src, input) {
   // A plaque is sized by its longest side; a figure by its height.
   const byLength = turn || params.sizeBy === "length";
   const along = byLength ? Math.max(b.size[0], b.size[1]) : b.size[2];
-  const fit = Math.min(params.heightMm / along, 250 / Math.max(b.size[0], b.size[1]));
+  const room = Math.min(BED.x, BED.y) - 6, fit = Math.min(params.heightMm / along, room / Math.max(b.size[0], b.size[1]), (BED.z - 2) / b.size[2]);
   if (!byLength && fit < params.heightMm / b.size[2] - 1e-9) {
     const h = Math.round(b.size[2] * fit * 10) / 10;
     params.heightMm = h;
-    notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the 250 mm plate and is only ${h} mm tall. For a lying figure (a snake), set Size by to Longest side; if it should stand up, ask Claude in the chat to stand it up` });
+    notes.push({ level: "warn", text: `The shape is flat or wide, so it was scaled to fit the ${BED.name}'s ${BED.x} × ${BED.y} mm plate and is only ${h} mm tall. For a lying figure (a snake), set Size by to Longest side; if it should stand up, ask Claude in the chat to stand it up` });
   }
   for (let v = 0; v < P.length; v++) P[v] *= fit;
   if (CP) for (let v = 0; v < CP.length; v++) CP[v] *= fit;

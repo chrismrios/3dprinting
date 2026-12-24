@@ -198,7 +198,7 @@ async function api(req, res, path) {
         // Where each piece prints: the 3D view's Print plates.
         const f = store.versionFile(id, n, "mesh.json"), meta = store.versionData(id, n).meta;
         if (!f) return send(res, 404, { error: "no such version" });
-        return send(res, 200, printLayout(JSON.parse(readFileSync(f, "utf8")), meta.layout === "plates"));
+        return send(res, 200, printLayout(JSON.parse(readFileSync(f, "utf8")), meta.layout === "plates", meta.printer));
       }
       if (c === "art" && m === "GET") {
         // A belt's art pictures, small, for the form's slots.
@@ -207,6 +207,7 @@ async function api(req, res, path) {
       }
       if (c === "recolor" && m === "PUT") { const b = await body(req); return send(res, 200, store.recolorVersion(id, n, b.from, b.to)); }
       if (c === "nozzle" && m === "PUT") return send(res, 200, store.setNozzle(id, n, String((await body(req)).nozzle)));
+      if (c === "printer" && m === "PUT") return send(res, 200, store.setPrinter(id, n, String((await body(req)).printer)));
       if (c === "slice" && m === "POST") return send(res, 200, await sliceVersion(id, n));
       if (c === "slice" && m === "GET") return send(res, 200, sliceSummary(id, n) || {});
       if (c === "toolpaths" && m === "GET") return toolpaths(req, res, id, n, parts[5]);
@@ -220,7 +221,7 @@ async function api(req, res, path) {
         const nozzle = group === "art" ? v.params?.artNozzle || "0.4" : "0.4";
         const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
         res.writeHead(200, { "Content-Type": "model/3mf", "Content-Disposition": `attachment; filename="${safe}-v${+n}-${group}-${nozzle}mm.3mf"` });
-        return res.end(write3MF(mine, `${store.getProject(id).name} ${group}`, { platePerPiece: v.layout === "plates", nozzle }));
+        return res.end(write3MF(mine, `${store.getProject(id).name} ${group}`, { platePerPiece: v.layout === "plates", nozzle, printer: v.printer }));
       }
       // The 3D view's model as binary (mesh.bin), or light enough for a list thumbnail (thumb.bin).
       if (["mesh.bin", "thumb.bin"].includes(c) && m === "GET") {

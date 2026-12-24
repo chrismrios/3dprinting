@@ -15,12 +15,19 @@ export function createViewer(host) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.4);
   sun.position.set(1, -2, 3);
   scene.add(sun);
-  const grid = new THREE.GridHelper(256, 16, 0x888888, 0x888888);
-  grid.rotation.x = Math.PI / 2;
-  grid.position.z = -0.05;
-  grid.material.opacity = 0.35;
-  grid.material.transparent = true;
-  scene.add(grid);
+  // The build plate: the printer's own size, a line every 16 mm, centred under the model's origin.
+  let grid = null, plate = [256, 256];
+  const makeGrid = (w, d) => {
+    if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+    grid = new THREE.GridHelper(Math.max(w, d), Math.round(Math.max(w, d) / 16), 0x888888, 0x888888);
+    grid.rotation.x = Math.PI / 2;
+    grid.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+    grid.position.z = -0.05;
+    grid.material.opacity = 0.35;
+    grid.material.transparent = true;
+    scene.add(grid);
+  };
+  makeGrid(256, 256);
   const extra = []; // more beds, for Print plates
   const model = new THREE.Group();
   scene.add(model);
@@ -123,7 +130,16 @@ export function createViewer(host) {
       draw();
     },
     /** Build plates to show under a print layout: [x, y] corners of beds w × d mm; null for the one bed in the middle. */
-    setBeds(beds, [w, d] = [256, 256]) {
+    /** The build plate's size (mm), from the printer the model is made for. */
+    setPlate(w, d) {
+      if (plate[0] === w && plate[1] === d) return;
+      plate = [w, d];
+      const shown = grid.visible;
+      makeGrid(w, d);
+      grid.visible = shown;
+      draw();
+    },
+    setBeds(beds, [w, d] = plate) {
       for (const g of extra) { scene.remove(g); g.geometry.dispose(); g.material.dispose(); }
       extra.length = 0;
       grid.visible = !beds;

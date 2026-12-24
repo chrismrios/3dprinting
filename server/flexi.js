@@ -4,6 +4,7 @@
 // segment's ceiling (the "Flexi joint test card (hidden joints)" pair). The neck prints on the plate, so the figure
 // must lie flat; joints go only where the body is thick enough, the head and a thin tail tip stay rigid.
 import Module from "manifold-3d";
+import { BED } from "./mesh.js";
 
 const wasm = await Module();
 wasm.setup();
@@ -194,7 +195,7 @@ export function flexify(mesh, opts = {}) {
   // Back to the figure's own direction, or along the diagonal if it is too long for the plate that way.
   all = all.rotate([0, 0, angle]);
   let bb = all.boundingBox(), turnZ = 0;
-  if (Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1]) > 236) {
+  if (Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1]) > Math.min(BED.x, BED.y) - 20) {
     turnZ = -angle - 45;
     all = all.rotate([0, 0, turnZ]);
     bb = all.boundingBox();

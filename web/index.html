@@ -13,29 +13,74 @@
 <header class="top">
   <div class="brand"><span class="i fill">view_in_ar</span><b>Print Studio</b></div>
   <nav id="tabs" role="tablist">
-    <button data-tab="create" class="on" title="Make a new model, or work on the one that's open"><span class="i">add</span><span>Create</span></button>
-    <button data-tab="library" title="All your models: search, sort, archive"><span class="i">photo_library</span><span>Gallery</span><span class="count" id="libTotal"></span></button>
+    <button data-tab="library" title="All your models: search, sort, archive"><span class="i">photo_library</span><span>Home</span><span class="count" id="libTotal"></span></button>
+    <button data-tab="new" title="Make a new model"><span class="i">add</span><span>New</span></button>
     <button data-tab="activity" title="Every Claude and fal.ai call: when, how long, what it cost"><span class="i">receipt_long</span><span>Activity</span></button>
     <button data-tab="settings" title="Your defaults, magnets, printer and keys"><span class="i">settings</span><span>Settings</span></button>
   </nav>
+  <div class="topRight">
+    <span id="printerChip" class="chip" title="The printer new models are made for (Settings)"></span>
+    <button type="button" id="viewToggle" class="ghost" title="Switch between the guided steps and the classic panels"><span class="i">layers</span> <span id="viewToggleText">Classic view</span></button>
+  </div>
 </header>
 
 <main>
-<!-- ======================= CREATE ======================= -->
+<!-- ======================= NEW: what to make ======================= -->
+<section id="tab-new" class="tab page">
+  <div class="pageHead"><div><h1>What do you want to make?</h1><p class="lead">Each choice sets up the steps it needs. You can jump between steps at any time, and Claude can help along the way.</p></div></div>
+  <div id="recipes"></div>
+  <div class="moreStarts">
+    <button type="button" id="startJoints"><span class="i">layers</span> Add joints to a figure you have</button>
+    <button type="button" id="startImport"><span class="i">upload</span> Use a model file (GLB, OBJ or STL)</button>
+    <button type="button" class="ghost" data-info="kinds"><span class="i">info</span> How each type works</button>
+  </div>
+</section>
+
+<!-- ======================= CREATE / MODEL ======================= -->
 <section id="tab-create" class="tab on">
+  <nav id="flow" class="guidedOnly" aria-label="Steps">
+    <button type="button" id="flowHome" class="ghost flowHome"><span class="i">photo_library</span> Home</button>
+    <div class="flowHead"><div class="flowName"><b id="flowName">New model</b><button type="button" id="flowRename" class="icon" title="Rename" hidden><span class="i">edit</span></button></div><span id="flowKind" class="muted"></span></div>
+    <ol id="flowSteps"></ol>
+    <div id="flowVersions"></div>
+  </nav>
+  <section id="stage">
+    <div id="viewer"></div>
+    <div id="dims" hidden></div>
+    <div id="dragTip" hidden></div>
+    <div id="slicer" hidden></div>
+    <div id="canvasBar" hidden>
+      <span id="viewModes" class="seg2 viewModes" hidden><button type="button" data-view="laid" class="on" title="Every piece as it is printed, laid out">Laid out</button><button type="button" data-view="assembled" title="The finished belt: plates hinged together, art on its keys">Assembled</button><button type="button" data-view="plates" title="Each piece on its build plate, as Bambu Studio will print it">Print plates</button></span>
+      <button id="fullBtn" title="Fill the screen with the 3D view (Esc or press again to leave)"><span class="i" id="fullIcon">view_in_ar</span> <span id="fullText">Full screen</span></button>
+      <button id="slicerBtn" title="See the lines Bambu Studio will actually print, layer by layer: check that lettering reads before you print"><span class="i">print</span> <span id="slicerText">Slicer view</span></button>
+      <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
+      <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>
+      <button id="closeBtn" title="Close this model and start a new one"><span class="i">add</span> New</button>
+    </div>
+    <div id="progress" hidden>
+      <div class="row"><span class="spinner"></span><b id="status" style="flex:1"></b><span id="elapsed" class="muted"></span><button id="cancelBtn" class="ghost"><span class="i">close</span> Cancel</button></div>
+      <ol id="steps"></ol>
+      <details id="working"><summary class="muted">Show Claude's working</summary><pre id="stream"></pre></details>
+    </div>
+    <div id="empty"><span class="i">view_in_ar</span><p class="classicOnly">Pick a type, describe it or drop in pictures, then press <b>Generate</b>.<br><span class="muted">Your models are in the Gallery.</span></p><p class="guidedOnly">Your model shows here once it's made.<br><span class="muted">Fill in each step on the right, then press <b>Generate</b>.</span></p></div>
+  </section>
+
+  <div id="panel">
+    <div class="stageHead guidedOnly"><div class="grow"><h2 id="stageTitle"></h2><p id="stageIntro"></p></div>
+      <button type="button" id="askBtn" class="ai" title="Ask Claude for a change or a question about this model"><span class="i">smart_toy</span> Ask Claude</button></div>
   <aside id="left">
     <form id="createForm">
-      <div class="panelHead"><h2 id="formTitle">New model</h2><button type="button" id="redoCancel" class="ghost" hidden title="Back to editing, nothing changed"><span class="i">close</span> Cancel</button><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
+      <div class="panelHead classicOnly"><h2 id="formTitle">New model</h2><button type="button" id="redoCancel" class="ghost" hidden title="Back to editing, nothing changed"><span class="i">close</span> Cancel</button><button type="button" id="newBtn" class="ghost" title="Clear the form and close the open model"><span class="i">add</span> New</button></div>
       <div id="editNote" class="editNote" hidden><span class="i">edit</span><span>Editing <b id="editName"></b> <span class="muted">· Undo goes back</span></span></div>
 
-      <div id="kinds" class="seg5">
+      <div id="kinds" class="seg5 classicOnly">
         <button type="button" data-kind="design" class="kind on" title="Claude designs it in CAD from your words"><span class="i">architecture</span><b>Design</b></button>
         <button type="button" data-kind="art" class="kind" title="A picture becomes raised color art"><span class="i">palette</span><b>Raised art</b></button>
         <button type="button" data-kind="sculpt" class="kind" title="An image-to-3D AI sculpts a figure from photos"><span class="i">toys</span><b>Figure</b></button>
         <button type="button" data-kind="belt" class="kind" title="A championship belt of hinged plates, with keys for your art pieces"><span class="i">extension</span><b>Belt</b></button>
         <button type="button" data-kind="joints" class="kind" title="Add print-in-place joints to a figure you already made, so it wiggles"><span class="i">layers</span><b>Joints</b></button>
       </div>
-      <p class="muted kindNote"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span><span data-for="belt">Hinged plates on filament pins; art pieces glue on.</span><span data-for="joints">Make a figure you already have flexible: pick it, then place the joints.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
+      <p class="muted kindNote classicOnly"><span data-for="design">Stands, holders, boxes with lids, signs, ornaments, parts.</span><span data-for="art">Badges, magnets, keychains, coasters from a picture.</span><span data-for="sculpt">Animals, characters, figurines from 1–4 photos.</span><span data-for="belt">Hinged plates on filament pins; art pieces glue on.</span><span data-for="joints">Make a figure you already have flexible: pick it, then place the joints.</span> <button type="button" class="info" data-info="kinds" title="What each type does and how its colors work"><span class="i">info</span></button></p>
 
       <div data-for="joints" class="group">
         <div class="fieldHead"><span>Pick a figure <span class="muted">(a lying snake or dragon works best)</span></span></div>
@@ -43,32 +88,32 @@
         <p class="muted" id="jointsPickNote"></p>
       </div>
 
-      <label data-for="design art sculpt belt">Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
+      <label data-for="design art sculpt belt" data-step="first">Name <span class="muted">(optional)</span><input id="name" maxlength="80" placeholder="Picked for you if empty"></label>
 
-      <label class="promptLabel" data-for="design sculpt"><span data-for="design">Describe it</span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
+      <label class="promptLabel" data-for="design sculpt" data-step="first"><span data-for="design">Describe it</span><span data-for="sculpt">What figure? <span class="muted">(only for the picture prompts)</span></span>
         <textarea id="prompt" rows="2"></textarea></label>
-      <div class="promptRow" data-for="art"><button type="button" id="artPrompt" class="ai" title="Your idea plus the rules that make a picture printable: a prompt to paste into Gemini. Instant, free"><span class="i">auto_awesome</span> Prompt builder</button>
+      <div class="promptRow" data-for="art" data-step="first"><button type="button" id="artPrompt" class="ai" title="Your idea plus the rules that make a picture printable: a prompt to paste into Gemini. Instant, free"><span class="i">auto_awesome</span> Prompt builder</button>
         <span class="muted">Make the picture in Gemini, or drop in one you have.</span></div>
-      <div class="row aiRow" data-for="design sculpt">
+      <div class="row aiRow" data-for="design sculpt" data-step="first">
         <button type="button" id="bGo" class="ai" title="Claude Haiku turns your words into a detailed prompt (free on your plan)"><span class="i">auto_awesome</span> <span id="bGoText">Improve prompt</span></button>
         <button type="button" id="bUndo" class="ghost" hidden title="Put your own words back"><span class="i">undo</span> Undo</button>
       </div>
-      <div id="bOut"></div>
+      <div id="bOut" data-step="first"></div>
 
-      <div class="grid2" data-for="design">
+      <div class="grid2" data-for="design" data-step="first">
         <label>Size (mm)<input id="bSize" type="number" min="10" max="250" placeholder="Auto" title="Overall size. Empty: Claude picks a size that suits what it's for"></label>
         <label><span class="lab">Max colors <button type="button" class="info" data-info="maxColors" title="What Max colors means"><span class="i">info</span></button></span>
           <select id="bColors" title="The most colors Claude may use. It uses fewer when the object doesn't need them"><option value="">Up to 4 (as needed)</option><option value="3">Up to 3</option><option value="2">Up to 2</option><option value="1">1 color</option></select></label>
       </div>
 
-      <div class="fieldHead" data-for="design art sculpt"><span><span data-for="design">Pictures <span class="muted">(optional, up to 4)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different sides help)</span></span></span></div>
-      <label id="drop" class="drop" data-for="design art sculpt" title="Drop pictures here, or click to choose">
+      <div class="fieldHead" data-for="design art sculpt" data-step="first"><span><span data-for="design">Pictures <span class="muted">(optional, up to 4)</span></span><span data-for="art">Picture</span><span data-for="sculpt">Photos of one object <span class="muted">(1–4; different sides help)</span></span></span></div>
+      <label id="drop" class="drop" data-for="design art sculpt" data-step="first" title="Drop pictures here, or click to choose">
         <span class="i">upload</span><span>Drop pictures here or <u>choose</u></span>
         <input id="pics" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       </label>
-      <div id="picList" data-for="design art sculpt"></div>
+      <div id="picList" data-for="design art sculpt" data-step="first"></div>
 
-      <div data-for="design" class="group">
+      <div data-for="design" class="group" data-step="first">
         <label><span class="lab">Claude model <button type="button" class="info" data-info="models" title="What each Claude model is good at"><span class="i">info</span></button></span>
           <select id="model" title="Which Claude designs it"><option value="opus">Opus · best results</option><option value="sonnet">Sonnet · faster, uses less of your plan</option></select></label>
         <label><span class="lab">Render reviews: <b id="reviewsOut">2</b> <button type="button" class="info" data-info="reviews" title="What render reviews do"><span class="i">info</span></button></span>
@@ -76,7 +121,7 @@
         <label class="check" title="Each color becomes its own piece with snug glue joints: no color changes when printing"><input id="glue" type="checkbox"> <span>Glue-together pieces</span> <button type="button" class="info" data-info="glue" title="How glue-together pieces work"><span class="i">info</span></button></label>
       </div>
 
-      <div data-for="art" class="group">
+      <div data-for="art" class="group" data-step="second">
         <div class="grid3 artTop"><label>Width (mm)<input id="widthMm" type="number" value="80" min="15" max="250" title="Overall width of the art"></label>
           <label>Shape<select id="backing" title="The outline of the finished piece"><option value="outline">Follow the artwork</option><option value="circle">Circle (coin)</option><option value="rounded">Rounded rectangle</option><option value="rect">Rectangle</option></select></label>
           <label>Colors<select id="colors" title="The most colors the picture is reduced to"><option value="4">Up to 4</option><option value="3">Up to 3</option><option value="2">2</option><option value="1">1</option></select></label></div>
@@ -101,7 +146,7 @@
         </details>
       </div>
 
-      <div data-for="sculpt" class="group">
+      <div data-for="sculpt" class="group" data-step="second">
         <label><span class="lab">Quality and price <button type="button" class="info" data-info="tiers" title="Compare the quality tiers"><span class="i">info</span></button></span><select id="engine" title="Which image-to-3D service sculpts it"></select></label>
         <p class="muted" id="engineNote"></p>
         <div id="connectBox" class="connect">
@@ -119,7 +164,7 @@
         </details>
       </div>
 
-      <div data-for="belt" class="group">
+      <div data-for="belt" class="group" data-step="first">
         <div class="grid2"><label>Length (mm)<input id="beltLength" type="number" value="700" min="250" max="1400" step="10" title="End to end, laid flat"></label>
           <label>Plates each side<select id="beltSides" title="Hinged plates on each side of the center plate"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></label></div>
         <div class="grid2"><label>Center width (mm)<input id="beltCW" type="number" value="200" min="60" max="240" title="Up to 240 mm to fit the printer"></label>
@@ -136,6 +181,8 @@
           <div class="grid2"><label>Thickness (mm)<input id="beltT" type="number" value="6" min="5" max="10" step="0.5" title="6 mm is what your hinge test used"></label>
             <label>Strap width (mm)<input id="beltStrap" type="number" value="25" min="0" max="50" title="Slots in the two end plates for a strap; 0 = none"></label></div>
         </details>
+      </div>
+      <div data-for="belt" class="group" data-step="second">
         <div class="fieldHead"><span>Art <span class="muted">(a Gemini picture per plate; made to fit, with the pocket for its key)</span></span></div>
         <label>Theme<input id="beltTheme" maxlength="200" placeholder='e.g. the "Gridiron Gods" fantasy football league, 2026' title="Goes into every Gemini prompt, so all the art matches"></label>
         <div class="grid2"><p class="muted small" style="margin:0;align-self:center">Art colors come from your pictures: the most used, up to 4 with the plate color.</p>
@@ -153,52 +200,46 @@
     </form>
   </aside>
 
-  <section id="stage">
-    <div id="viewer"></div>
-    <div id="dims" hidden></div>
-    <div id="dragTip" hidden></div>
-    <div id="slicer" hidden></div>
-    <div id="canvasBar" hidden>
-      <span id="viewModes" class="seg2 viewModes" hidden><button type="button" data-view="laid" class="on" title="Every piece as it is printed, laid out">Laid out</button><button type="button" data-view="assembled" title="The finished belt: plates hinged together, art on its keys">Assembled</button><button type="button" data-view="plates" title="Each piece on its build plate, as Bambu Studio will print it">Print plates</button></span>
-      <button id="fullBtn" title="Fill the screen with the 3D view (Esc or press again to leave)"><span class="i" id="fullIcon">view_in_ar</span> <span id="fullText">Full screen</span></button>
-      <button id="slicerBtn" title="See the lines Bambu Studio will actually print, layer by layer: check that lettering reads before you print"><span class="i">print</span> <span id="slicerText">Slicer view</span></button>
-      <button id="undoBtn" title="Undo the last change to this version"><span class="i">undo</span> Undo</button>
-      <button id="copyBtn" title="Keep this state as its own version of this model, to come back to"><span class="i">layers</span> Save version</button>
-      <button id="closeBtn" title="Close this model and start a new one"><span class="i">add</span> New</button>
-    </div>
-    <div id="progress" hidden>
-      <div class="row"><span class="spinner"></span><b id="status" style="flex:1"></b><span id="elapsed" class="muted"></span><button id="cancelBtn" class="ghost"><span class="i">close</span> Cancel</button></div>
-      <ol id="steps"></ol>
-      <details id="working"><summary class="muted">Show Claude's working</summary><pre id="stream"></pre></details>
-    </div>
-    <div id="empty"><span class="i">view_in_ar</span><p>Pick a type, describe it or drop in pictures, then press <b>Generate</b>.<br><span class="muted">Your models are in the Gallery.</span></p></div>
-  </section>
-
   <aside id="right" hidden>
-    <div class="panelHead"><h2 id="title"></h2>
+    <div class="panelHead classicOnly"><h2 id="title"></h2>
       <button id="renameBtn" class="icon" title="Rename"><span class="i">edit</span></button></div>
-    <div class="modelActions viewOnly">
+    <div data-stage="overview" class="overview guidedOnly">
+      <div class="ovTop"><span id="ovStatus" class="badge"></span><span id="ovKind" class="muted"></span></div>
+      <div class="ovPrimary"><button type="button" id="ovBambu" class="primary"><span class="i">open_in_new</span> Open in Bambu Studio</button><button type="button" id="ovPrint"><span class="i">print</span> Print</button></div>
+      <div class="ovActions">
+        <button type="button" id="ovEdit" title="Settings, colors, joints: free changes"><span class="i">tune</span> Edit</button>
+        <button type="button" id="ovRemake" title="Start this model again from new pictures, photos or words"><span class="i">refresh</span> Remake</button>
+        <button type="button" id="ovDup" title="A separate new model from this version"><span class="i">content_copy</span> Duplicate</button>
+        <button type="button" id="ovRename"><span class="i">edit</span> Rename</button>
+        <button type="button" id="ovDelete" class="danger"><span class="i">delete</span> Delete</button>
+      </div>
+      <dl id="ovFacts" class="facts"></dl>
+    </div>
+    <div class="modelActions viewOnly classicOnly">
       <button id="editBtn" class="primary" title="Change this model: settings, ask Claude, or a new picture or prompt"><span class="i">edit</span> Edit</button>
       <button id="dupBtn" title="A separate new model from this version"><span class="i">content_copy</span> Duplicate</button>
       <button id="deleteBtn" class="danger" title="Delete the whole model"><span class="i">delete</span> Delete</button>
     </div>
-    <div class="editHead editOnly"><div><b>Editing</b> <span class="muted" id="editWhat"></span><div class="muted">Changes update this version. Undo steps back; Save version keeps a copy.</div></div>
+    <div class="editHead editOnly classicOnly"><div><b>Editing</b> <span class="muted" id="editWhat"></span><div class="muted">Changes update this version. Undo steps back; Save version keeps a copy.</div></div>
       <button id="doneBtn" class="primary" title="Back to the model's details"><span class="i">check</span> Done</button></div>
-    <div id="versions" class="viewOnly"></div>
-    <div class="row small viewOnly" id="versionActions"><span class="muted grow">Versions are snapshots you saved.</span>
+    <div class="secHead guidedOnly" data-stage="overview">Versions</div>
+    <div id="versions" class="viewOnly" data-stage="overview"></div>
+    <div class="row small viewOnly" id="versionActions" data-stage="overview"><span class="muted grow">Versions are snapshots you saved.</span>
       <button id="deleteVersionBtn" title="Delete only this version"><span class="i">delete</span> Delete version</button>
     </div>
-    <p id="summary" class="viewOnly"></p>
-    <button id="reuseBtn" class="wide editOnly" hidden title="Put this design's prompt and settings in the form to edit and generate a fresh model"><span class="i">edit</span> New from this prompt</button>
-    <ul id="checks" class="viewOnly"></ul>
-    <div id="legend" title="Tap a color to change it"></div>
+    <div class="secHead guidedOnly" data-stage="overview">About it</div>
+    <p id="summary" class="viewOnly" data-stage="overview"></p>
+    <button id="reuseBtn" class="wide editOnly" data-stage="overview" hidden title="Put this design's prompt and settings in the form to edit and generate a fresh model"><span class="i">edit</span> New from this prompt</button>
+    <div id="checksBox" data-stage="overview"><div class="secHead guidedOnly">Print checks <span class="muted" id="checksCount"></span></div>
+      <ul id="checks" class="viewOnly"></ul></div>
+    <div id="legend" data-stage="refine" title="Tap a color to change it"></div>
 
-    <details id="adjust" class="card editOnly" open><summary><span class="i">tune</span> Settings <span class="muted">free and instant, no AI</span></summary>
+    <details id="adjust" class="card editOnly" data-stage="refine" open><summary><span class="i">tune</span> Settings <span class="muted">free and instant, no AI</span></summary>
       <div id="adjustFields"></div>
       <button id="adjustBtn" class="wide">Rebuild with these</button>
     </details>
 
-    <div id="jointsBox" class="card editOnly" hidden>
+    <div id="jointsBox" class="card editOnly" data-stage="joints" hidden>
       <div class="cardHead"><span class="i">layers</span> Joints <span class="muted">print-in-place, free and instant</span></div>
       <div class="muted">Joint type</div>
       <div class="seg3" id="jointType">
@@ -216,8 +257,9 @@
         <button id="jointsOff" title="Back to one solid piece (Undo brings the joints back)"><span class="i">close</span> Remove joints</button></div>
     </div>
 
-    <div id="printBox" class="card viewOnly">
+    <div id="printBox" class="card viewOnly" data-stage="print">
       <div class="cardHead"><span class="i">schedule</span> Print</div>
+      <label id="printerBox">Printer<select id="printerPick" title="The printer this model is made for: its plate size and Bambu's own settings for it"></select></label>
       <div id="layoutBox" hidden>
         <div class="muted" id="layoutNote"></div>
         <div class="seg2"><button type="button" data-layout="together" title="All pieces on one plate, or as few plates as they fit on; the printer changes color as it goes">Together</button><button type="button" data-layout="plates" title="Pieces grouped by color, one plate each: no color changes">One plate per color</button><button type="button" class="info" data-info="layout" title="Which layout to pick"><span class="i">info</span></button></div>
@@ -232,8 +274,8 @@
       <div class="row dl" id="beltFiles" hidden><a id="dlPlates" title="Just the belt plates, set up for the 0.4 nozzle"><span class="i">download</span> Belt plates (0.4)</a><a id="dlArt" title="Just the art pieces, set up for the art nozzle"><span class="i">download</span> <span id="dlArtText">Art</span></a></div>
     </div>
 
-    <div class="card editOnly">
-      <div class="cardHead"><span class="i">smart_toy</span> Ask Claude for a change</div>
+    <div class="card editOnly" id="chatCard" data-stage="ask">
+      <div class="cardHead"><span class="i">smart_toy</span> <span class="grow">Ask Claude for a change</span><button type="button" id="askClose" class="icon guidedOnly" title="Close"><span class="i">close</span></button></div>
       <div id="chat"></div>
       <div id="chatPics"></div>
       <textarea id="chatInput" rows="3"></textarea>
@@ -243,25 +285,28 @@
       </div>
       <p class="muted">Describe what to change; Claude refines this version in place.</p>
     </div>
-    <button id="redoBtn" class="wide editOnly" title="Open the full form with this model's settings: a new picture, new photos or a new prompt"><span class="i">refresh</span> <span id="redoText">New picture or prompt</span></button>
+    <button id="redoBtn" class="wide editOnly classicOnly" title="Open the full form with this model's settings: a new picture, new photos or a new prompt"><span class="i">refresh</span> <span id="redoText">New picture or prompt</span></button>
 
-    <details class="card viewOnly"><summary><span class="i">star</span> Test &amp; rate</summary>
+    <details class="card viewOnly" id="rateBox" data-stage="result"><summary><span class="i">star</span> Test &amp; rate</summary>
       <div id="stars"></div>
       <label>Print result<select id="printResult"><option value="untested">Not printed yet</option><option value="good">Printed well</option><option value="failed">Print failed / wrong</option></select></label>
       <textarea id="notes" rows="2" placeholder="Print notes: fit, strength, colors…"></textarea>
     </details>
-    <details id="scriptBox" class="card editOnly"><summary><span class="i">edit</span> Sculta script</summary>
+    <details id="scriptBox" class="card editOnly" data-stage="refine"><summary><span class="i">edit</span> Sculta script</summary>
       <textarea id="script" rows="14" spellcheck="false"></textarea>
       <button id="runBtn" class="wide">Run edited script</button>
     </details>
   </aside>
+    <div class="stageFoot guidedOnly"><button type="button" id="stageBack"><span class="i">undo</span> <span id="stageBackText">Back</span></button><button type="button" id="stageNext" class="primary"><span id="stageNextText">Next</span></button></div>
+  </div>
 </section>
 
 <!-- ======================= LIBRARY ======================= -->
 <section id="tab-library" class="tab page">
-  <div class="pageHead"><h1>Gallery</h1><span class="muted" id="libSummary"></span></div>
+  <div class="pageHead"><div><h1>Your models</h1><span class="muted" id="libSummary"></span></div><button type="button" id="libNew" class="primary big"><span class="i">add</span> New model</button></div>
   <div class="toolbar">
     <label class="search"><span class="i">search</span><input id="libSearch" type="search" placeholder="Search your models"></label>
+    <div id="libStatus" class="chips" role="group" aria-label="Print status"></div>
     <select id="libKind" title="Show one type, or archived models"></select>
     <select id="libSort" title="Order"></select>
     <button type="button" id="libSelect" title="Select several to archive or delete"><span class="i">check_circle</span> <span id="libSelectText">Select</span></button>
@@ -332,9 +377,12 @@
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">print</span> Printer and slicer</div>
+      <label>Printer<select data-def="printer" id="defPrinter" title="New models are made for this printer: its build plate and Bambu Studio's own settings for it"></select></label>
+      <p class="muted" id="printerNote"></p>
       <label>Nozzle on the printer<select data-def="nozzle" title="New models print with this nozzle; each model can switch in its Print card"><option value="0.4">0.4 mm (standard)</option><option value="0.2">0.2 mm (fine detail)</option></select></label>
       <label>Bambu Studio path<input id="bambuPath" title="Used to slice for print times and to send to the printer"></label>
       <p class="muted" id="connectState"></p>
+      <label>Layout<select data-def="view" id="defView" title="Guided: one step at a time. Classic: the form and all the model's tools in side panels"><option value="guided">Guided steps</option><option value="classic">Classic panels</option></select></label>
     </div>
     <div class="card">
       <div class="cardHead"><span class="i">key</span> Keys and accounts</div>

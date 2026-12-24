@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { writeSTL } from "./mesh.js";
+import { writeSTL, useBed } from "./mesh.js";
+import { PRINTERS, DEFAULT_PRINTER } from "./printers.js";
 import { write3MF, pieces, NOZZLES } from "./threemf.js";
 
 export const DATA = resolve(process.env.PRINT_STUDIO_DATA || "data");
@@ -96,13 +97,14 @@ export function publicSettings() {
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
     magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [],
     pictureRules: existsSync(MY_PICTURE_RULES) ? readFileSync(MY_PICTURE_RULES, "utf8").replace(/\r\n/g, "\n") : appPictureRules(),
-    pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES), beltRules: beltRules() };
+    pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES), beltRules: beltRules(),
+    printers: Object.fromEntries(Object.entries(PRINTERS).map(([id, p]) => [id, { name: p.name, bed: p.bed, ams: p.ams, note: p.note }])) };
 }
 /** Starting values for the create form; the user changes them in Settings. */
 export const DEFAULTS = {
   model: "opus", reviews: 2, maxColors: 0, glue: false, layout: "together",
   artWidth: 80, artStyle: "Traditional tattoo", artShape: "outline", artColors: 3, artMagnet: false, artMagnetCount: 1, artHang: "none", artHole: 5, artTop: "flat", artFaceDown: false,
-  engine: "draft", figHeight: 80, figColor: false, figColors: 3, nozzle: "0.4",
+  engine: "draft", figHeight: 80, figColor: false, figColors: 3, nozzle: "0.4", printer: DEFAULT_PRINTER, view: "guided",
 };
 const DEFAULT_CHECK = {
   model: (v) => ["opus", "sonnet"].includes(v), reviews: (v) => Number.isInteger(v) && v >= 0 && v <= 4,
@@ -111,6 +113,7 @@ const DEFAULT_CHECK = {
   artMagnet: (v) => typeof v === "boolean", artMagnetCount: (v) => [1, 2, 3, 4, 6].includes(v), artTop: (v) => ["flat", "auto", "raised"].includes(v), artFaceDown: (v) => typeof v === "boolean", artHang: (v) => ["none", "tab", "inside"].includes(v), artHole: (v) => v >= 1 && v <= 15,
   engine: (v) => typeof v === "string" && /^[a-z]+$/.test(v), figHeight: (v) => v >= 10 && v <= 250, figColor: (v) => typeof v === "boolean",
   figColors: (v) => Number.isInteger(v) && v >= 2 && v <= 4, nozzle: (v) => NOZZLES.includes(v),
+  printer: (v) => v in PRINTERS, view: (v) => ["guided", "classic"].includes(v),
 };
 /** Saved defaults over the app's own, dropping any value no longer allowed (an older hang hole of 0, say). */
 const cleanDefaults = (saved = {}) => ({ ...DEFAULTS, ...Object.fromEntries(Object.entries(saved).filter(([k, v]) => DEFAULT_CHECK[k]?.(v))) });
@@ -138,6 +141,7 @@ export function saveSettings(input = {}) {
       d[k] = v;
     }
     s.defaults = d;
+    if (d.printer) useBed(d.printer);
   }
   // The picture prompt: the user's own looks (name + description), and rules (the app's own when unchanged).
   if (Array.isArray(input.artStyles)) {
@@ -182,7 +186,10 @@ export function listProjects() {
     .map((id) => {
       const { versions, ...p } = getProject(id);
       const last = versions.at(-1);
-      return { ...p, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), cost: Math.round((cost[id] || 0) * 100) / 100, updated: last?.updated ?? last?.created ?? p.created };
+      // Print status and Bambu's print time for the gallery card (the latest version's).
+      let seconds = 0;
+      try { if (last) seconds = readJson(join(dir(id, last.n), "slice.json")).seconds || 0; } catch {}
+      return { ...p, printResult: last?.printResult || "untested", printer: last?.printer || DEFAULT_PRINTER, seconds, flexi: !!last?.params?.flexi, versions: versions.length, latest: last?.n ?? 0, preview: !!last?.hasPreview, thumb: !!last && existsSync(join(dir(id, last.n), "thumb.png")), colors: [...new Set(last?.parts.map((x) => x.color) ?? [])], rating: Math.max(0, ...versions.map((v) => v.rating || 0)), cost: Math.round((cost[id] || 0) * 100) / 100, updated: last?.updated ?? last?.created ?? p.created };
     })
     .sort((a, b) => b.updated.localeCompare(a.updated));
 }
@@ -210,7 +217,7 @@ export const deleteProject = (id) => rmSync(dir(id), { recursive: true, force: t
 
 /** Writes a version's files. data: { parts, png, script, images, source } */
 /** The Bambu project for a version's parts, with its plates and the nozzle it prints with. */
-const project3MF = (parts, name, { layout, nozzle } = {}) => write3MF(parts, name, { platePerPiece: layout === "plates", nozzle: nozzle || "0.4" });
+const project3MF = (parts, name, { layout, nozzle, printer } = {}) => write3MF(parts, name, { platePerPiece: layout === "plates", nozzle: nozzle || "0.4", printer: printer || "p2s" });
 function writeFiles(d, name, data, meta = {}) {
   // Coordinates to 0.0001 mm: float32 noise past that only makes the file (and the phone's download) twice as big.
   writeFileSync(join(d, "mesh.json"), JSON.stringify(data.parts, (k, v) => (k === "positions" ? Array.from(v, (x) => Math.round(x * 1e4) / 1e4) : v)));
@@ -242,7 +249,7 @@ export function addVersion(id, meta, data) {
   rmSync(part, { recursive: true, force: true });
   mkdirSync(part, { recursive: true });
   // A new model prints with the nozzle the printer has now (Settings); each version can change it.
-  meta = { nozzle: publicSettings().defaults.nozzle, ...meta };
+  meta = { nozzle: publicSettings().defaults.nozzle, printer: publicSettings().defaults.printer, ...meta };
   writeFiles(part, getProject(id).name, data, meta);
   const full = { ...meta, n, created: new Date().toISOString(), rating: 0, printResult: "untested", notes: "", undo: 0, ...describe(data) };
   writeJson(join(part, "meta.json"), full);
@@ -292,6 +299,11 @@ export function setLayout(id, n, layout) {
   return rewrite3MF(id, n, { layout });
 }
 /** The nozzle on the printer (mm): the project's printer, print and filament settings come from Bambu's profiles for it. */
+/** The printer a version is made for: its project takes that printer's profiles and build plate. */
+export function setPrinter(id, n, printer) {
+  if (!(printer in PRINTERS)) throw new Error("unknown printer");
+  return rewrite3MF(id, n, { printer });
+}
 export function setNozzle(id, n, nozzle) {
   if (!NOZZLES.includes(nozzle)) throw new Error(`nozzle: ${NOZZLES.join(" or ")} mm`);
   return rewrite3MF(id, n, { nozzle });
@@ -422,3 +434,6 @@ export function lessons(exceptProject) {
     .slice(0, 8);
   return { favourites, failures };
 }
+
+// The build plate follows the printer in Settings.
+try { useBed(cleanDefaults(getSettings().defaults).printer); } catch {}

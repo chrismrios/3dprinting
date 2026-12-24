@@ -10,6 +10,7 @@ import { runScript, languageSpec } from "./engine.js";
 import { buildRelief, reliefParams, RELIEF_PARAMS } from "./relief.js";
 import { buildSculpt, sculptParams, generateShape, readMesh, SCULPT_PARAMS, ENGINES, engineCost, viewSet, tripoViews, photoPaints } from "./sculpt.js";
 import * as store from "./store.js";
+import { BED } from "./mesh.js";
 import { buildBelt, beltParams, BELT_PARAMS } from "./belt.js";
 import { buildSculpted, estimateDepth, sculptedParams, SCULPTED_PARAMS } from "./sculpted.js";
 
@@ -49,7 +50,7 @@ function lessonsText(projectId) {
  * answerOk: a first reply without a script is an answer, not a mistake (chat).
  */
 async function cadLoop({ base, images, model, reviews, answerOk, emit, signal }) {
-  const system = `${SYSTEM}\n${await languageSpec()}\nIgnore any mention of text3d above; use font_text.`;
+  const system = `${SYSTEM.replace(/Bambu Lab P2S \(256 × 256 × 256 mm/, `Bambu Lab ${BED.name} (${BED.x} × ${BED.y} × ${BED.z} mm`)}\n${await languageSpec()}\nIgnore any mention of text3d above; use font_text.`;
   let prompt = base, shots = images, best = null, flawed = null, firstReply = null, reviewsLeft = reviews;
 
   const review = (intro) => {
@@ -118,7 +119,7 @@ async function cadLoop({ base, images, model, reviews, answerOk, emit, signal })
 
 /** Claude turns words into setting changes. Returns { text, changes|null }. */
 async function askSettings({ what, schema, current, request, images, model, chatLog, emit, signal }) {
-  const system = `You help adjust a 3D print of ${what} for a Bambu Lab P2S (256 mm bed, 0.4 mm nozzle, up to 4 filament colors). `
+  const system = `You help adjust a 3D print of ${what} for a Bambu Lab ${BED.name} (${BED.x} × ${BED.y} mm bed, 0.4 mm nozzle, up to 4 filament colors). `
     + "You cannot change the shape itself, only these settings:\n"
     + Object.entries(schema).map(([k, v]) => `- ${k}: ${v}`).join("\n")
     + "\n\nReply in one to three short sentences for the user. If settings should change, end with a ```json block holding only the settings to change. "

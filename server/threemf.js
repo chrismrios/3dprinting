@@ -1,8 +1,8 @@
-// A Bambu Studio project for the P2S: one object, one part per color, and a filament list holding the
+// A Bambu Studio project for the chosen Bambu Lab printer (server/printers.js): one object, one part per color, and a filament list holding the
 // model's own colors, so it opens looking as designed. Pick the real spools in Bambu Studio.
 import { readFileSync } from "node:fs";
 import { zipSync, strToU8 } from "fflate";
-import { BED, slotsOf } from "./mesh.js";
+import { BED, slotsOf, withBed } from "./mesh.js";
 import { lab } from "./paint.js";
 
 /** Purge (mm³) to change from one filament color to another. Like Bambu Studio's own calculation it depends on the
@@ -29,13 +29,13 @@ function meshXml({ positions: P, triangles: T, paint, slot }) {
   return `<mesh><vertices>${v.join("")}</vertices><triangles>${t.join("")}</triangles></mesh>`;
 }
 
-/** The P2S nozzles the app makes projects for: Bambu Studio's own profiles for each (scripts/make-templates.mjs). */
+/** The nozzles the app makes projects for: Bambu Studio's own profiles for each printer (scripts/make-templates.mjs). */
 export const NOZZLES = ["0.4", "0.2"];
 
 function projectSettings(colors, supports, towers = [[15, 140]], nozzle = "0.4") {
   const n = colors.length;
   if (!NOZZLES.includes(nozzle)) throw new Error(`no settings for a ${nozzle} mm nozzle`);
-  const file = nozzle === "0.4" ? `p2s-${n}` : `p2s-${nozzle}-${n}`;
+  const file = `${BED.id}-${nozzle}-${n}`;
   const settings = JSON.parse(readFileSync(new URL(`../templates/${file}.json`, import.meta.url), "utf8"));
   return JSON.stringify({
     ...settings,
@@ -189,6 +189,7 @@ function pack(ks, extent, colorsOf) {
   return best.map((pl) => ({ ks: pl.spots.map(([k]) => k), spots: pl.spots }));
 }
 function packInOrder(order, size, colorsOf, spareCorner) {
+  const TOWER_SPOTS = towerSpots();
   const tower = [TOWER_SPOTS[0][0] - 5, TOWER_SPOTS[0][1] - 5, TOWER_SPOTS[0][0] + TOWER.w, TOWER_SPOTS[0][1] + TOWER.d];
   const overlaps = (r, o, gap) => r[0] < o[2] + gap && o[0] < r[2] + gap && r[1] < o[3] + gap && o[1] < r[3] + gap;
   const plates = [], several = spareCorner && new Set(order.flatMap((k) => [...colorsOf(k)])).size > 1;
@@ -241,7 +242,10 @@ function packInOrder(order, size, colorsOf, spareCorner) {
  * The print layout, as the 3MF has it: each build plate's corner (Bambu Studio's grid of beds), and for each piece
  * its parts, its plate, a quarter turn or not, and its shift. For the 3D view's Print plates.
  */
-export function printLayout(parts, platePerPiece = false) {
+export function printLayout(parts, platePerPiece = false, printer) {
+  return withBed(printer, () => layoutOf(parts, platePerPiece));
+}
+function layoutOf(parts, platePerPiece) {
   const { groups, box } = pieces(parts);
   const { plates, place } = placements(parts, groups, box, platePerPiece);
   const cols = Math.ceil(Math.sqrt(plates.length) - 1e-9);
@@ -267,13 +271,18 @@ export function platePlan(parts, platePerPiece = false) {
  * the back as colors are added; at y = 220 a 4-color tower runs off the bed, so the back corners start lower.
  */
 const TOWER = { w: 35 + 10, d: 75 };
-const TOWER_SPOTS = [[15, 140], [15, 15], [BED.x - 50, 15], [BED.x - 50, 140]];
+/** Where a purge tower can stand on this printer's plate: four corners, the back ones kept clear of the edge. */
+const towerSpots = () => [[15, Math.min(140, BED.y - 116)], [15, 15], [BED.x - 50, 15], [BED.x - 50, Math.min(140, BED.y - 116)]];
 function towerSpot(lo, hi) {
+  const TOWER_SPOTS = towerSpots();
   const overlap = ([x, y]) => Math.max(0, Math.min(hi[0] + 5, x + TOWER.w) - Math.max(lo[0] - 5, x - 5)) * Math.max(0, Math.min(hi[1] + 5, y + TOWER.d) - Math.max(lo[1] - 5, y - 5));
   return TOWER_SPOTS.reduce((best, s) => (overlap(s) < overlap(best) ? s : best));
 }
 
-export function write3MF(parts, name = "model", { platePerPiece = false, nozzle = "0.4" } = {}) {
+export function write3MF(parts, name = "model", { platePerPiece = false, nozzle = "0.4", printer } = {}) {
+  return withBed(printer, () => writeProject(parts, name, platePerPiece, nozzle));
+}
+function writeProject(parts, name, platePerPiece, nozzle) {
   const { groups, size, box } = pieces(parts);
   const { plates, place } = placements(parts, groups, box, platePerPiece);
   // A part's footprint where it ends up: turned a quarter ((x, y) to (-y, x)) or not, then shifted.

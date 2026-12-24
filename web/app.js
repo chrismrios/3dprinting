@@ -14,6 +14,96 @@ const state = { kind: "design", settings: null, project: null, version: null, jo
 const KIND_ICON = { design: "architecture", art: "palette", sculpt: "toys", belt: "extension" };
 const KIND_NAME = { design: "Design", art: "Raised art", sculpt: "Figure", belt: "Belt" };
 const icon = (name, cls = "") => el("span", { className: `i ${cls}`.trim(), textContent: name });
+
+// ---------- guided steps ----------
+// Guided view: one step at a time down the left, the 3D view in the middle, the step's tools on the right. Classic
+// view: the form or the open model's panels, as before. Both use the same controls; only what shows differs.
+const guided = () => document.body.classList.contains("guided");
+/** The making steps of each type: the form, split in two where it is long (first: words and pictures; second: settings). */
+const FORM_STAGES = { design: ["describe"], art: ["picture", "art"], sculpt: ["photos", "shape"], belt: ["plates", "beltart"] };
+const STAGE = {
+  overview: { label: "Overview", hint: "everything about it", title: "Overview", intro: "" },
+  describe: { label: "Describe", hint: "your words, pictures, size", title: "Describe it", intro: "Say what it is for and roughly how big. Claude designs it in CAD, then checks its own render." },
+  picture: { label: "Picture", hint: "Gemini prompt, your picture", title: "Picture", intro: "Make the picture in Gemini with the Prompt builder, or drop in one you already have." },
+  art: { label: "Size and style", hint: "width, shape, magnets · free", title: "Size and style", intro: "No AI makes the shape: the picture becomes up to 4 color layers, free and instant." },
+  photos: { label: "Photos", hint: "Gemini prompts, 1–4 photos", title: "Photos", intro: "Photos of one object from different sides. The picture prompts make them in Gemini." },
+  shape: { label: "Shape", hint: "quality and size · paid", title: "Shape", intro: "The 3D service sculpts it from your photos. This is the only step that costs money." },
+  plates: { label: "Plates", hint: "length, shape, hinges", title: "Belt plates", intro: "The belt's size, plates and hinge fit. Free: no AI makes the belt." },
+  beltart: { label: "Art", hint: "theme, a picture per plate", title: "Belt art", intro: "A Gemini picture for each plate, made into raised art that drops onto the plate's key." },
+  refine: { label: "Refine", hint: "settings, colors · free", title: "Refine", intro: "Every change here is free and instant. Undo goes back; Save version keeps a copy." },
+  joints: { label: "Joints", hint: "print-in-place", title: "Joints", intro: "Joints that print already linked, so it wiggles. Placed for you from the body's shape." },
+  print: { label: "Print", hint: "printer, time, send", title: "Print", intro: "Bambu Studio on this PC slices it for the print time and filament, and sends it to the printer." },
+  result: { label: "Result", hint: "how it printed", title: "Result", intro: "How did the print come out? Your notes teach Claude what to change next time." },
+};
+const formStages = (kind) => FORM_STAGES[kind] || ["describe"];
+/** Every step for the open model (or the one being made): the making steps, then what comes after. */
+function stagesFor() {
+  const kind = state.project?.kind || state.kind;
+  const after = ["refine", ...(kind === "sculpt" ? ["joints"] : []), "print", "result"];
+  return [...(state.version ? ["overview"] : []), ...formStages(kind), ...after];
+}
+const isFormStage = (k) => Object.values(FORM_STAGES).flat().includes(k);
+state.stage = null;
+/** Shows one step: the form (its first or second half) or one group of the open model's panels. */
+function setStage(key) {
+  if (!guided()) return;
+  const list = stagesFor();
+  if (!list.includes(key)) key = list[0];
+  const wasForm = isFormStage(state.stage) && state.mode === "redo";
+  state.stage = key;
+  if (isFormStage(key)) {
+    // Remaking an open model: the form takes its settings, once, as it opens.
+    if (state.version && !wasForm) loadIntoForm(state.project, state.version);
+    setMode(state.version ? "redo" : "new");
+    const steps = formStages(state.kind);
+    $("#createForm").dataset.step = steps.indexOf(key) > 0 ? "second" : "first";
+    $(".genBar").classList.toggle("stepHidden", key !== steps.at(-1));
+  } else setMode("edit");
+  $("#right").dataset.stage = key;
+  if (key === "result") $("#rateBox").open = true;
+  drawFlow();
+  $("#panel").scrollTop = 0; $("#left").scrollTop = 0; $("#right").scrollTop = 0;
+}
+/** The steps down the left: done, current, still to come (after the model is made). */
+function drawFlow() {
+  if (!guided()) return;
+  const list = stagesFor(), made = !!state.version, v = state.version;
+  if (!list.includes(state.stage)) state.stage = list[0];
+  const cur = state.stage;
+  const recipe = RECIPE_BY_ID[state.recipe] || null;
+  $("#flowName").textContent = made ? state.project.name : recipe ? `New ${recipe.name.toLowerCase()}` : "New model";
+  $("#flowRename").hidden = !made;
+  $("#flowKind").textContent = made ? `${KIND_NAME[state.project.kind] || "Design"}${v.params?.flexi ? " · flexi" : ""} · v${v.n}` : recipe ? recipe.name : KIND_NAME[state.kind] || "";
+  let n = 0;
+  $("#flowSteps").replaceChildren(...list.map((k) => {
+    const meta = STAGE[k], locked = !made && !isFormStage(k), here = k === cur;
+    const done = made && (isFormStage(k) || (k === "result" && v.printResult === "good"));
+    if (k !== "overview") n++;
+    return el("li", {}, el("button", { type: "button", className: `step${here ? " on" : ""}${done ? " done" : ""}${locked ? " locked" : ""}`, disabled: locked,
+      title: locked ? "After the model is made" : meta.hint, onclick: () => setStage(k) },
+      el("span", { className: "dot" }, k === "overview" ? icon("view_in_ar") : done && !here ? icon("check") : String(n)),
+      el("span", { className: "txt" }, el("b", { textContent: meta.label }), el("span", { textContent: locked ? "after it's made" : meta.hint }))));
+  }));
+  $("#flowVersions").replaceChildren(...(made && state.project.versions.length > 1 ? [el("span", { className: "muted", textContent: "Versions" }),
+    ...state.project.versions.map((x) => el("button", { type: "button", className: x.n === v.n ? "on" : "", textContent: `v${x.n}`, title: x.summary || x.prompt || "", onclick: guard(() => openProject(state.project.id, x.n)) }))] : []));
+  const meta = STAGE[cur] || STAGE.overview;
+  $("#stageTitle").textContent = cur === "overview" ? state.project.name : meta.title;
+  $("#stageIntro").textContent = cur === "overview" ? (v.summary || v.prompt || "") : meta.intro;
+  $("#stageIntro").hidden = !$("#stageIntro").textContent;
+  $("#askBtn").hidden = !made;
+  // Back and Next: through the steps; the last making step's own button (Generate / Update) does the making.
+  const i = list.indexOf(cur), steps = made ? list.filter((k) => !isFormStage(k) || k === cur) : list;
+  const j = steps.indexOf(cur), next = steps[j + 1], prev = steps[j - 1];
+  const lastForm = isFormStage(cur) && cur === formStages(state.kind).at(-1);
+  $("#stageNext").hidden = lastForm || !next || (!made && !isFormStage(next));
+  $("#stageNextText").textContent = next ? `Next: ${STAGE[next].label}` : "";
+  $("#stageNext").onclick = () => setStage(next);
+  const back = prev || (made ? null : "new");
+  $("#stageBack").hidden = !back && !(made && isFormStage(cur));
+  $("#stageBackText").textContent = isFormStage(cur) && made && !prev ? "Overview" : back === "new" ? "Change type" : prev ? STAGE[prev].label : "Overview";
+  $("#stageBack").onclick = () => (back === "new" ? $('#tabs [data-tab="new"]').click() : setStage(prev || "overview"));
+  void i;
+}
 const CHAT_HINT = {
   design: "Make the lip 2 mm taller and add a 6 mm notch for the cable… or ask a question",
   art: "Make it a 50 mm round keychain with a 4 mm hole… or ask a question",
@@ -120,7 +210,8 @@ $("#bGo").onclick = guard(async () => {
 
   btn.disabled = true; $("#bGoText").textContent = "Working…";
   try {
-    const r = await api("assist", "POST", { kind, idea, ...builderSize(kind) });
+    const pose = state.recipe === "flexi" ? " Pose: lying flat on its belly, body stretched out in a gentle S, a thick body and a tail that stays thick most of its length (it gets print-in-place joints)." : "";
+    const r = await api("assist", "POST", { kind, idea: idea + pose, ...builderSize(kind) });
     const out = [];
     // Fill the name unless the user typed their own; a name ✨ suggested earlier gets replaced.
     if (r.name && (!$("#name").value || $("#name").dataset.auto)) { $("#name").value = r.name; $("#name").dataset.auto = "1"; }
@@ -312,6 +403,11 @@ async function loadSettings() {
     el("option", { value: "import", textContent: "Use a model file I already have — free" }));
   $("#engine").value = keep in s.engines || keep === "import" ? keep : "draft";
   $("#defEngine").replaceChildren(...Object.entries(s.engines).map(([v, t]) => el("option", { value: v, textContent: `${t.label} — $${t.price.toFixed(2)}` })));
+  $("#defPrinter").replaceChildren(...Object.entries(s.printers || {}).map(([id, p]) => el("option", { value: id, textContent: `Bambu Lab ${p.name} · ${p.bed.x} × ${p.bed.y} × ${p.bed.z} mm` })));
+  const pr = s.printers?.[s.defaults.printer];
+  $("#printerChip").replaceChildren(icon("print"), ` ${pr ? pr.name : "P2S"}`);
+  $("#printerNote").textContent = pr ? `${pr.note}, ${pr.ams}. Models you open keep the printer they were made for; change one in its Print step.` : "";
+  if (!state.version) showPlate(null);
   updateEngine();
 }
 /** The create form's starting values, from Settings → defaults. */
@@ -330,6 +426,55 @@ function applyDefaults() {
 const showReviews = () => { const n = +$("#reviews").value; $("#reviewsOut").textContent = n ? String(n) : "off"; };
 $("#reviews").oninput = showReviews;
 $("#connectGo").onclick = () => { setTab("settings"); $("#falReplace").click(); };
+$("#printerChip").onclick = () => setTab("settings");
+
+// ---------- new: what to make ----------
+const RECIPES = [
+  { group: "Describe it", items: [
+    { id: "design", kind: "design", icon: "architecture", name: "Custom design", text: "Claude designs it in CAD from your words: stands, holders, boxes with lids, signs, parts.", needs: "Your words; pictures help", cost: "On your Claude plan" }] },
+  { group: "From a picture", items: [
+    { id: "art", kind: "art", icon: "palette", name: "Raised art", text: "A picture becomes color layers: badges, magnets, keychains, coasters, ornaments.", needs: "One picture, or make one with Gemini", cost: "Free" }] },
+  { group: "3D from photos", items: [
+    { id: "figure", kind: "sculpt", icon: "toys", name: "Figure", text: "An animal, character or figurine sculpted from photos, in up to 4 colors.", needs: "1–4 photos of one object", cost: "fal" },
+    { id: "flexi", kind: "sculpt", icon: "layers", name: "Flexi creature", tag: "New", text: "A snake or dragon body that prints already linked and wiggles side to side.", needs: "Photos of a creature lying flat", cost: "fal" }] },
+  { group: "Projects", items: [
+    { id: "belt", kind: "belt", icon: "extension", name: "Championship belt", text: "Hinged plates on filament pins, with a raised-art piece for each plate.", needs: "Measurements, a picture per plate", cost: "Free" }] },
+];
+const RECIPE_BY_ID = Object.fromEntries(RECIPES.flatMap((g) => g.items).map((r) => [r.id, r]));
+function drawRecipes() {
+  const prices = Object.values(state.settings?.engines || {}).map((t) => t.price);
+  const fal = prices.length ? `$${Math.min(...prices).toFixed(2)}–${Math.max(...prices).toFixed(2)} on fal.ai` : "Paid, on fal.ai";
+  $("#recipes").replaceChildren(...RECIPES.map((g) => el("section", { className: "recipeGroup" }, el("h2", { textContent: g.group }),
+    el("div", { className: "recipeGrid" }, ...g.items.map((r) => el("button", { type: "button", className: "recipe", onclick: () => startRecipe(r.id) },
+      el("span", { className: "rIcon" }, icon(r.icon)),
+      el("span", { className: "rBody" },
+        el("span", { className: "rGroup", textContent: g.group }),
+        el("span", { className: "rName" }, el("b", { textContent: r.name }), ...(r.tag ? [el("span", { className: "tag", textContent: r.tag })] : [])),
+        el("span", { className: "rText", textContent: r.text }),
+        el("span", { className: "rMeta" }, el("span", { textContent: r.needs }), el("span", { className: r.cost === "Free" ? "free" : "", textContent: r.cost === "fal" ? fal : r.cost })))))))));
+}
+/** A fresh form for the chosen recipe, at its first step. */
+async function startRecipe(id, preset = {}) {
+  const r = RECIPE_BY_ID[id];
+  await resetForm();
+  setKind(r.kind);
+  state.recipe = id;
+  if (id === "flexi") { $("#sizeBy").value = "length"; if (+$("#heightMm").value < 150) $("#heightMm").value = 200; }
+  if (preset.engine) { $("#engine").value = preset.engine; updateEngine(); }
+  setTab("create");
+  state.stage = formStages(r.kind)[0];
+  setStage(state.stage);
+  $("#empty").hidden = false;
+}
+$("#startImport").onclick = () => startRecipe("figure", { engine: "import" });
+$("#startJoints").onclick = guard(async () => {
+  await loadLibrary();
+  const list = el("ul", { id: "jointsPick2", className: "pickList" });
+  showInfo("Add joints to a figure", [el("p", { textContent: "Pick a figure. Joints are added as a new version, so the one you pick stays as it is. A snake or dragon lying flat works best." }), list]);
+  const figs = lib.all.filter((p) => p.kind === "sculpt" && !p.archived && p.latest);
+  list.replaceChildren(...(figs.length ? figs.map((p) => el("li", { onclick: guard(async () => { $("#info").close(); await openProject(p.id, undefined, "joints"); }) },
+    thumbImage(p, "libthumb"), el("div", {}, el("b", { textContent: p.name }), el("div", { className: "muted", textContent: p.flexi ? "Has joints already" : `${p.versions} version${p.versions > 1 ? "s" : ""}` })))) : [el("p", { className: "muted", textContent: "No figures yet: make one first." })]));
+});
 
 // ---------- library: search, filter, sort, select several ----------
 const lib = { all: [], picked: new Set(), selecting: false };
@@ -338,27 +483,47 @@ async function loadLibrary() {
   lib.all = await api("projects");
   drawLibrary();
 }
+const LIB_STATUS = [["", "All"], ["untested", "Not printed"], ["good", "Printed"], ["failed", "Needs a fix"]];
+lib.status = "";
 function drawLibrary() {
-  const view = libView(), shown = arrange(lib.all, view), archivedView = view.kind === "archived";
-  const live = lib.all.filter((p) => !p.archived).length, archived = lib.all.length - live;
-  $("#libTotal").textContent = live || "";
-  $("#libSummary").textContent = `${live} model${live === 1 ? "" : "s"}${archived ? ` · ${archived} archived` : ""}${lib.all.some((p) => p.cost) ? ` · $${lib.all.reduce((t, p) => t + (p.cost || 0), 0).toFixed(2)} spent on figures` : ""}`;
+  const view = libView(), archivedView = view.kind === "archived";
+  const shown = arrange(lib.all, view).filter((p) => !lib.status || p.printResult === lib.status);
+  const live = lib.all.filter((p) => !p.archived), archived = lib.all.length - live.length;
+  $("#libTotal").textContent = live.length || "";
+  $("#libSummary").textContent = `${live.length} model${live.length === 1 ? "" : "s"}${archived ? ` · ${archived} archived` : ""}${lib.all.some((p) => p.cost) ? ` · $${lib.all.reduce((t, p) => t + (p.cost || 0), 0).toFixed(2)} spent on figures` : ""}`;
+  $("#libStatus").replaceChildren(...LIB_STATUS.map(([id, label]) => el("button", { type: "button", className: `chipBtn${lib.status === id ? " on" : ""}`,
+    onclick: () => { lib.status = id; drawLibrary(); } }, label, el("span", { className: "n", textContent: String(live.filter((p) => !id || p.printResult === id).length) }))));
   $("#libArchiveText").textContent = archivedView ? "Restore" : "Archive";
   $("#libEmpty").hidden = shown.length > 0;
-  $("#libEmpty").textContent = archivedView ? "Nothing archived. Archive models you want to keep but not see." : lib.all.length ? "No models match." : "No models yet.";
-  $("#library").replaceChildren(...shown.map((p) => el("li", {
-    className: [p.id === state.project?.id && !lib.selecting ? "on" : "", lib.picked.has(p.id) ? "picked" : ""].join(" "),
-    title: lib.selecting ? "Click to select" : `Open ${p.name}`,
-    onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id, undefined, "view"))),
-  },
-  ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : []),
-  p.latest ? thumbImage(p, "libthumb") : el("div", { className: "noThumb" }, icon(KIND_ICON[p.kind] || "architecture")),
-  el("div", { className: "meta" }, el("b", { textContent: p.name }),
-    el("div", { className: "muted" }, el("span", { className: "kindTag" }, icon(KIND_ICON[p.kind] || "architecture"), ` ${KIND_NAME[p.kind] || "Design"}`),
-      `${p.versions > 1 ? ` · ${p.versions} versions` : ""}${p.rating ? " · " + "★".repeat(p.rating) : ""}${p.cost ? ` · $${p.cost.toFixed(2)}` : ""}`)),
-  ...(lib.selecting ? [] : [el("button", { className: "del", title: "Delete", onclick: guard(async (e) => { e.stopPropagation(); await deleteProject(p); }) }, icon("delete"))]))));
+  $("#libEmpty").textContent = archivedView ? "Nothing archived. Archive models you want to keep but not see." : lib.all.length ? "No models match." : "No models yet: press New model to make your first.";
+  const act = (name, title, fn, cls = "") => el("button", { type: "button", className: `icon ${cls}`.trim(), title, "aria-label": title, onclick: guard(async (e) => { e.stopPropagation(); await fn(); }) }, icon(name));
+  $("#library").replaceChildren(...shown.map((p) => {
+    const [label, cls] = STATUS[p.printResult] || STATUS.untested;
+    return el("li", {
+      className: [p.id === state.project?.id && !lib.selecting ? "on" : "", lib.picked.has(p.id) ? "picked" : ""].join(" "),
+      title: lib.selecting ? "Click to select" : `Open ${p.name}`,
+      onclick: guard(() => (lib.selecting ? togglePick(p.id) : openProject(p.id, undefined, "overview"))),
+    },
+    el("div", { className: "thumbBox" },
+      p.latest ? thumbImage(p, "libthumb") : el("div", { className: "noThumb" }, icon(KIND_ICON[p.kind] || "architecture")),
+      el("span", { className: `badge status ${cls}`, textContent: label }),
+      ...(lib.selecting ? [el("input", { type: "checkbox", checked: lib.picked.has(p.id), tabIndex: -1, className: "pick" })] : [])),
+    el("div", { className: "meta" }, el("b", { textContent: p.name }),
+      el("div", { className: "muted" }, el("span", { className: "kindTag" }, icon(KIND_ICON[p.kind] || "architecture"), ` ${KIND_NAME[p.kind] || "Design"}${p.flexi ? " · flexi" : ""}`),
+        `${p.versions > 1 ? ` · ${p.versions} versions` : ""}${p.rating ? " · " + "★".repeat(p.rating) : ""}${p.seconds ? ` · ${hm(p.seconds)}` : ""}${p.cost ? ` · $${p.cost.toFixed(2)}` : ""}`)),
+    ...(lib.selecting ? [] : [el("div", { className: "cardActions" },
+      el("button", { type: "button", className: "openBtn", onclick: guard(async (e) => { e.stopPropagation(); await openProject(p.id, undefined, "overview"); }) }, "Open"),
+      act("open_in_new", "Open in Bambu Studio", async () => { await api(`projects/${p.id}/v/${p.latest}/open`, "POST", {}); toast("Opening in Bambu Studio…"); }),
+      act("content_copy", "Duplicate", async () => {
+        const name = prompt("Name for the copy", `${p.name} (copy)`);
+        if (!name) return;
+        await api(`projects/${p.id}/v/${p.latest}/duplicate`, "POST", { name }); await loadLibrary(); toast(`Duplicated as "${name}"`);
+      }),
+      act("edit", "Rename", async () => { const name = prompt("Model name", p.name); if (!name || name === p.name) return; await api(`projects/${p.id}`, "PUT", { name }); await loadLibrary(); }),
+      act("delete", "Delete", () => deleteProject(p), "danger"))]));
+  }));
   const n = lib.picked.size;
-  $("#libCount").textContent = n ? `${n} selected` : "Click models to select";
+  $("#libCount").textContent = n ? `${n} selected` : "Click models to select them";
   $("#libArchive").disabled = $("#libDelete").disabled = !n;
 }
 function togglePick(id) { lib.picked.has(id) ? lib.picked.delete(id) : lib.picked.add(id); drawLibrary(); }
@@ -381,6 +546,7 @@ async function bulk(action) {
 }
 $("#libArchive").onclick = guard(() => bulk(libView().kind === "archived" ? "restore" : "archive"));
 $("#libDelete").onclick = guard(() => bulk("delete"));
+$("#libNew").onclick = () => $('#tabs [data-tab="new"]').click();
 async function deleteProject(p) {
   if (!confirm(`Delete "${p.name}" and all its versions?`)) return;
   await api(`projects/${p.id}`, "DELETE");
@@ -403,35 +569,101 @@ function setMode(mode) {
   $("#redoCancel").hidden = !(open && mode === "redo");
   document.body.classList.toggle("viewing", open && mode !== "redo");
   if (open) $("#editWhat").textContent = `${state.project.name} v${state.version.n}`;
-  if (joints.v) drawJoints(); // the rings to click are shown only while editing
+  if (joints.v) drawJoints(); // the rings to click are shown only while editing (guided: on the Joints step)
 }
-$("#editBtn").onclick = () => setMode("edit");
+$("#editBtn").onclick = () => (guided() ? setStage("refine") : setMode("edit"));
 $("#doneBtn").onclick = () => setMode("view");
 $("#redoBtn").onclick = () => { loadIntoForm(state.project, state.version); setMode("redo"); $("#left").scrollTop = 0; };
 $("#redoCancel").onclick = () => setMode("edit");
 async function openProject(id, n, mode) {
-  // Another model opens to its details; the same one (after a change) stays where the user was editing it.
+  // Another model opens to its details (guided: its Overview); the same one (after a change) stays where the user was.
   const same = state.project?.id === id;
+  const stage = STAGE[mode] ? mode : same && state.stage && !isFormStage(state.stage) ? state.stage : "overview";
+  if (STAGE[mode]) mode = mode === "overview" ? "view" : "edit";
   mode ||= same && ["edit", "redo"].includes(state.mode) ? "edit" : "view";
   state.project = await api(`projects/${id}`);
+  state.recipe = null;
   setTab("create");
   const v = state.project.versions.find((x) => x.n === n) || state.project.versions.at(-1);
+  state.stage = stage;
   await showVersion(v);
-  setMode(mode);
+  if (guided()) setStage(stage); else setMode(mode);
   await loadLibrary();
   if (phone()) scrollTo({ top: 0, behavior: "smooth" });
 }
 const url = (file) => `/api/projects/${state.project.id}/v/${state.version.n}/${file}?t=${encodeURIComponent(state.version.updated || state.version.created)}`;
-const showChecks = (checks) => $("#checks").replaceChildren(...checks.map((c) => el("li", { className: c.level, textContent: c.text })));
+function showChecks(checks) {
+  $("#checks").replaceChildren(...checks.map((c) => el("li", { className: c.level, textContent: c.text })));
+  const warn = checks.filter((c) => c.level !== "ok").length;
+  $("#checksCount").textContent = `${checks.length}${warn ? ` · ${warn} to look at` : " · all good"}`;
+}
+// ---------- overview ----------
+const STATUS = { good: ["Printed", "ok"], failed: ["Needs a fix", "failed"], untested: ["Not printed yet", ""] };
+const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
+const printerName = (id) => state.settings?.printers?.[id]?.name || "P2S";
+/** Everything about the open model at a glance, with what to do next. */
+function drawOverview(v) {
+  if (!v || !state.project) return;
+  const [label, cls] = STATUS[v.printResult] || STATUS.untested;
+  $("#ovStatus").className = `badge ${cls}`; $("#ovStatus").textContent = label;
+  $("#ovKind").textContent = `${KIND_NAME[state.project.kind] || "Design"}${v.params?.flexi ? " with flexi joints" : ""}`;
+  $("#ovRemake").lastChild.textContent = ` ${{ design: "Redo from words", art: "New picture", sculpt: "New photos", belt: "Change plates" }[state.project.kind] || "Remake"}`;
+  const dims = $("#dims").hidden ? "" : $("#dims").textContent;
+  const s = state.slice;
+  const facts = [
+    ["Printer", `Bambu Lab ${printerName(v.printer)} · ${v.nozzle || "0.4"} mm nozzle`],
+    ...(dims ? [["Size", dims]] : []),
+    ["Print", s?.seconds ? `${hm(s.seconds)} · ${s.grams.toFixed(0)} g${s.plates > 1 ? ` · ${s.plates} plates` : ""}${s.changes ? ` · ${s.changes} color changes` : ""}` : "Not sliced yet"],
+    ["Colors", el("span", { className: "dots" }, ...[...new Set(v.parts.flatMap((p) => [p.color, ...Object.values(p.palette || {})]).map((c) => String(c).toLowerCase()))].slice(0, 8).map((c) => el("span", { className: "dot", style: `background:${c}`, title: c })))],
+    ["Versions", `${state.project.versions.length} · this is v${v.n}`],
+    ["Made", new Date(v.updated || v.created).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })],
+    ...(v.cost ? [["Cost", `$${(+v.cost).toFixed(2)} on fal.ai`]] : []),
+    ["Rating", v.rating ? "★".repeat(v.rating) + "☆".repeat(5 - v.rating) : "Not rated"],
+  ];
+  $("#ovFacts").replaceChildren(...facts.flatMap(([k, val]) => [el("dt", { textContent: k }), el("dd", {}, val)]));
+}
+$("#ovBambu").onclick = () => $("#openBtn").click();
+$("#ovPrint").onclick = () => setStage("print");
+$("#ovEdit").onclick = () => setStage("refine");
+$("#ovRemake").onclick = () => setStage(formStages(state.project.kind)[0]);
+$("#ovDup").onclick = () => $("#dupBtn").click();
+$("#ovRename").onclick = $("#flowRename").onclick = () => $("#renameBtn").click();
+$("#ovDelete").onclick = () => $("#deleteBtn").click();
+$("#flowHome").onclick = () => setTab("library");
+// Ask Claude: the chat, in a drawer over the step's tools.
+const setAsk = (on) => { document.body.classList.toggle("ask", on); if (on) setTimeout(() => $("#chatInput").focus(), 50); };
+$("#askBtn").onclick = () => setAsk(!document.body.classList.contains("ask"));
+$("#askClose").onclick = () => setAsk(false);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("ask")) setAsk(false); });
+// ---------- printer ----------
+/** The build plate under the model: the version's printer, or the one in Settings for a new model. */
+function showPlate(v) {
+  const bed = state.settings?.printers?.[v?.printer || state.settings?.defaults?.printer]?.bed;
+  if (bed) viewer.setPlate(bed.x, bed.y);
+}
+function showPrinter(v) {
+  const list = state.settings?.printers || {};
+  $("#printerPick").replaceChildren(...Object.entries(list).map(([id, p]) => el("option", { value: id, textContent: `Bambu Lab ${p.name} · ${p.bed.x} × ${p.bed.y} mm` })));
+  $("#printerPick").value = v.printer || state.settings?.defaults?.printer || "p2s";
+}
+$("#printerPick").onchange = guard(async () => {
+  const v = state.version, printer = $("#printerPick").value;
+  await api(`projects/${state.project.id}/v/${v.n}/printer`, "PUT", { printer });
+  await openProject(state.project.id, v.n);
+  toast(`Set up for the ${printerName(printer)}: its plate and Bambu's own settings for it`);
+  await slice(state.version, true);
+});
 
 async function showVersion(v) {
   state.version = v;
   markTabs();
   $("#canvasBar").hidden = !v;
-  setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
+  if (guided() && v) setStage(state.stage && stagesFor().includes(state.stage) && !isFormStage(state.stage) ? state.stage : "overview");
+  else setMode(v ? (state.mode && state.mode !== "new" ? state.mode : "view") : "new");
+  showPlate(v);
   $("#empty").hidden = !!v;
   history.replaceState(null, "", v ? `#${state.project.id}` : location.pathname);
-  if (!v) { $("#dims").hidden = true; $("#viewModes").hidden = true; viewer.setBeds(null); showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); joints.v = null; viewer.setJoints(null); return viewer.show([]); }
+  if (!v) { drawFlow(); $("#dims").hidden = true; $("#viewModes").hidden = true; viewer.setBeds(null); showEditMode(); if (slicer.open) showSlicer(false); state.shown = null; viewer.setHandle(null); joints.v = null; viewer.setJoints(null); return viewer.show([]); }
   const kind = state.project.kind;
   showPrint(null);
   // Bambu's numbers come by themselves: a model not sliced yet is sliced once, in the background.
@@ -448,6 +680,8 @@ async function showVersion(v) {
   $("#redoText").textContent = { design: "Redo from a prompt", art: "Use a new picture", sculpt: "New photos or settings" }[kind] || "New picture or prompt";
   // The color-change guess assumes one plate; with one plate per color Bambu's own numbers below say it.
   showChecks(v.layout === "plates" ? (v.checks || []).filter((c) => !/color changes/.test(c.text)) : v.checks || []);
+  drawOverview(v);
+  drawFlow();
   // One dot per filament color, with the parts that use it.
   const byColor = new Map();
   for (const p of v.parts) byColor.set(p.color.toLowerCase(), [...(byColor.get(p.color.toLowerCase()) || []), p.name]);
@@ -488,6 +722,8 @@ async function showVersion(v) {
   showJoints(v);
   showLayout(v, parts);
   showNozzle(v);
+  showPrinter(v);
+  drawOverview(v);
 }
 // ---------- belt art ----------
 /** Each art slot's picture (slot → { file, url } for a new one, { url, kept } for the model's own, { removed }) and
@@ -783,8 +1019,8 @@ function drawJointsPick() {
   const figs = lib.all.filter((p) => p.kind === "sculpt" && !p.archived && p.latest);
   $("#jointsPickNote").textContent = figs.length ? "Joints are added as a new version of the figure, so the one you pick stays as it is." : "No figures yet: make one with Figure first. A snake or dragon lying flat works best.";
   $("#jointsPick").replaceChildren(...figs.map((p) => el("li", { title: `Add joints to ${p.name}`, onclick: guard(async () => {
-    await openProject(p.id, undefined, "edit");
-    $("#jointsBox").scrollIntoView({ behavior: "smooth", block: "start" });
+    await openProject(p.id, undefined, guided() ? "joints" : "edit");
+    if (!guided()) $("#jointsBox").scrollIntoView({ behavior: "smooth", block: "start" });
   }) }, thumbImage(p, "libthumb"), el("div", {}, el("b", { textContent: p.name }), el("div", { className: "muted", textContent: p.versions > 1 ? `${p.versions} versions, joints go on the latest` : "" })))));
 }
 function showJoints(v) {
@@ -806,7 +1042,7 @@ function jointsChanged() {
   return was !== now || s.flexiGap !== (p.flexiGap ?? 0.4) || s.flexiBend !== (p.flexiBend ?? 30);
 }
 function drawJoints() {
-  const v = joints.v, p = v.params || {}, L = joints.layout, editing = $("#right").dataset.mode === "edit";
+  const v = joints.v, p = v.params || {}, L = joints.layout, editing = guided() ? state.stage === "joints" : $("#right").dataset.mode === "edit";
   $("#jointsAuto").hidden = $("#jointsOff").hidden = !p.flexi;
   $("#jointsGo").disabled = false;
   if (!p.flexi || !L) {
@@ -1067,7 +1303,8 @@ async function formJob(asNew) {
   if (kind === "sculpt") {
     const engine = $("#engine").value;
     const color = engine !== "import" && $("#color").checked;
-    const params = { heightMm: $("#heightMm").value, sizeBy: $("#sizeBy").value, baseCutMm: $("#baseCutMm").value, colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1 };
+    const params = { heightMm: $("#heightMm").value, sizeBy: $("#sizeBy").value, baseCutMm: $("#baseCutMm").value, colors: engine === "import" ? 4 : color ? +$("#figColors").value : 1,
+      ...(state.recipe === "flexi" && { flexi: true }) };
     // Editing a figure without new photos only changes its settings: free, rebuilt from the shape it has.
     if (from && !state.pics.length && engine !== "import") return { tuneOnly: true, params, asNew, from };
     const sculpt = { engine, color, perPhoto: $("#perPhoto").checked && !edit, params };
@@ -1094,8 +1331,9 @@ async function submitForm(asNew) {
     if (!job.update) { $("#name").value = ""; delete $("#name").dataset.auto; } // the name belongs to the new model only
     done = await run(job);
   }
-  await openProject(done.projectId, done.n);
-  toast(job.update || (job.tuneOnly && !job.asNew) ? "Updated. Undo goes back" : "Saved as a new model");
+  const flexiNew = state.recipe === "flexi" && !job.update;
+  await openProject(done.projectId, done.n, guided() ? (flexiNew ? "joints" : "overview") : undefined);
+  toast(job.update || (job.tuneOnly && !job.asNew) ? "Updated. Undo goes back" : flexiNew ? "Made with joints: check them on the model" : "Saved as a new model");
 }
 $("#createForm").onsubmit = guard(async (event) => { event.preventDefault(); await submitForm(false); });
 $("#saveNewBtn").onclick = guard(() => submitForm(true));
@@ -1184,8 +1422,22 @@ function formDirty() {
   const pics = Object.values(state.picsByKind).some((l) => l.length) || state.pics.length;
   return !!(pics || $("#name").value.trim() || $("#prompt").value.trim());
 }
+const confirmDiscard = () => !formDirty() || confirm(state.mode === "redo" ? "Discard the changes on the form? The model stays as it is." : "Discard what's on the form? Nothing has been made from it yet.");
+/** Clears the form and closes the open model (already saved). */
+async function resetForm() {
+  setAsk(false);
+  $("#createForm").reset();
+  for (const list of Object.values(state.picsByKind)) list.length = 0;
+  state.pics.length = 0;
+  showPics(state.pics, $("#picList"));
+  state.project = null; state.recipe = null; state.stage = null;
+  await showVersion(null);
+  await loadSettings();
+  applyDefaults();
+}
 $("#newBtn").onclick = guard(async () => {
-  if (formDirty() && !confirm(state.mode === "redo" ? "Discard the changes on the form? The model stays as it is." : "Discard what's on the form? Nothing has been made from it yet.")) return;
+  if (!confirmDiscard()) return;
+  if (guided()) { await resetForm(); return setTab("new"); }
   $("#createForm").reset();
   for (const list of Object.values(state.picsByKind)) list.length = 0;
   state.pics.length = 0;
@@ -1205,7 +1457,8 @@ $("#printResult").onchange = guard(() => rate({ printResult: $("#printResult").v
 $("#notes").onchange = guard(() => rate({ notes: $("#notes").value }));
 /** Bambu Studio's own numbers for this version, once it has been sliced. */
 function showPrint(s) {
-  const hm = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; };
+  state.slice = s;
+  if (state.version) drawOverview(state.version);
   $("#sliceText").textContent = s?.seconds ? "Slice again" : "Check print time";
   if (!s?.seconds) { $("#printInfo").textContent = "Print time, color changes and filament come from Bambu Studio's own slicer."; return; }
   const color = (s.plates > 1 ? ` · ${s.plates} plates` : "") + (s.changes ? ` · ${s.changes} color changes (${hm(s.colorSeconds)} of it)` : " · no color changes");
@@ -1238,20 +1491,52 @@ $("#renameBtn").onclick = guard(async () => {
 $("#deleteBtn").onclick = guard(() => deleteProject(state.project));
 // ---------- tabs ----------
 function setTab(name) {
+  if (name === "new" && !guided()) name = "create";
   for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.id === `tab-${name}`);
   localStorage.tab = name;
   markTabs();
+  if (name !== "create") setAsk(false);
+  if (name === "new") drawRecipes();
   if (name === "activity") guard(loadActivity)();
   if (name === "settings") fillSettings();
   if (name === "library") drawLibrary();
 }
 /** Create is lit only while making a new model; viewing or editing a saved one lights no tab. */
+/** New is lit while making a new model; viewing or editing a saved one lights no tab. */
 function markTabs() {
-  const name = localStorage.tab;
-  for (const b of document.querySelectorAll("#tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === name && !(name === "create" && state.version));
+  const name = localStorage.tab, lit = name === "create" ? (state.version ? null : "new") : name;
+  for (const b of document.querySelectorAll("#tabs [data-tab]")) b.classList.toggle("on", b.dataset.tab === lit);
 }
-// Create always starts a new model (asking first if the form has unsent work); the open model is saved already.
-$("#tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; if (b.dataset.tab === "create") $("#newBtn").click(); else setTab(b.dataset.tab); };
+// New always starts a new model (asking first if the form has unsent work); the open model is saved already.
+$("#tabs").onclick = guard(async (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (!b) return;
+  if (b.dataset.tab !== "new") return setTab(b.dataset.tab);
+  if (!confirmDiscard()) return;
+  if (!guided()) return $("#newBtn").click();
+  await resetForm();
+  setTab("new");
+});
+// ---------- guided or classic ----------
+function applyView(view) {
+  const g = view !== "classic";
+  document.body.classList.toggle("guided", g);
+  document.body.classList.toggle("classic", !g);
+  $("#viewToggleText").textContent = g ? "Classic view" : "Guided view";
+  localStorage.view = g ? "guided" : "classic";
+  setAsk(false);
+  if (state.version) { if (g) setStage(state.stage && !isFormStage(state.stage) ? state.stage : "overview"); else setMode("view"); }
+  else if (g) { if (localStorage.tab === "create") setStage(state.stage || formStages(state.kind)[0]); }
+  else { setMode("new"); if (localStorage.tab === "new") setTab("create"); }
+  if (joints.v) drawJoints();
+}
+applyView(localStorage.view || "guided");
+$("#viewToggle").onclick = guard(async () => {
+  const view = guided() ? "classic" : "guided";
+  applyView(view);
+  await api("settings", "PUT", { defaults: { view } }).catch(() => {});
+  toast(view === "classic" ? "Classic view: the form and the model's panels side by side" : "Guided view: one step at a time");
+});
 
 // ---------- info popups: what each choice does ----------
 const H = (tag, text) => el(tag, { textContent: text });
@@ -1416,6 +1701,7 @@ $("#settingsForm").onsubmit = guard(async (e) => {
   await loadSettings();
   if (!state.project) applyDefaults(); // a form already in use keeps what's typed
   fillSettings();
+  if (guided() !== (state.settings.defaults.view !== "classic")) applyView(state.settings.defaults.view);
   toast(key ? "Settings saved · fal.ai connected" : "Settings saved");
 });
 $("#resetDefaults").onclick = guard(async () => {
@@ -1500,5 +1786,5 @@ guard(async () => {
   guard(resumeRunning)();
   await loadLibrary();
   if (location.hash.length > 1) await openProject(location.hash.slice(1));
-  else setTab(new URLSearchParams(location.search).get("tab") || (localStorage.tab && localStorage.tab !== "create" ? localStorage.tab : "create"));
+  else setTab(new URLSearchParams(location.search).get("tab") || (localStorage.tab && !["create", "new"].includes(localStorage.tab) ? localStorage.tab : "library"));
 })();

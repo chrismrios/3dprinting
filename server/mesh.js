@@ -1,5 +1,15 @@
 // Indexed triangle meshes: STL in/out, placement on the bed, printability checks.
-export const BED = { x: 256, y: 256, z: 256 }; // Bambu Lab P2S build volume, mm
+import { printerOf, printerId } from "./printers.js";
+// The build volume (mm) of the printer a model is made for: the printer in Settings (useBed), or a version's own
+// printer while its project is written (withBed). Modules read BED's fields when they need them.
+export const BED = { x: 256, y: 256, z: 256, name: "P2S", id: "p2s" };
+export function useBed(id) { const p = printerOf(id); Object.assign(BED, p.bed, { name: p.name, id: printerId(id) }); return BED; }
+export function withBed(id, fn) {
+  if (!id || id === BED.id) return fn();
+  const keep = { ...BED };
+  useBed(id);
+  try { return fn(); } finally { Object.assign(BED, keep); }
+}
 
 export function weld(corners) {
   const index = new Map(), positions = [], triangles = [];
@@ -123,7 +133,7 @@ function paintSpans({ positions: P, triangles: T, paint }) {
 }
 export const slotsOf = (p) => (p.paint ? [...new Set(p.paint)] : [p.slot]);
 
-const LAYER = 0.2, PURGE_G = 0.45; // grams per swap on a P2S with the default flush volumes
+const LAYER = 0.2, PURGE_G = 0.45; // grams per swap with Bambu's default flush volumes
 
 /** Estimated filament swaps: each 0.2 mm layer prints its colors in turn, starting with the last one used. */
 export function colorChanges(parts) {
@@ -144,7 +154,7 @@ export function checkPrintability(parts) {
   const checks = [];
   const { size } = bounds(parts);
   const fits = size[0] <= BED.x && size[1] <= BED.y && size[2] <= BED.z;
-  checks.push({ level: fits ? "ok" : "fail", text: `Size ${size.map((v) => v.toFixed(1)).join(" × ")} mm ${fits ? "fits" : "exceeds"} the P2S ${BED.x} mm build volume` });
+  checks.push({ level: fits ? "ok" : "fail", text: `Size ${size.map((v) => v.toFixed(1)).join(" × ")} mm ${fits ? "fits" : "exceeds"} the ${BED.name}'s ${BED.x} × ${BED.y} × ${BED.z} mm build volume` });
   const open = parts.filter((p) => openEdges(p) > 0).map((p) => p.name);
   checks.push(open.length ? { level: "warn", text: `Not watertight: ${open.join(", ")}` } : { level: "ok", text: "All parts are watertight" });
 
