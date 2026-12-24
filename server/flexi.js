@@ -203,7 +203,7 @@ export function flexify(mesh, opts = {}) {
   const out = fromManifold(all);
   const sizes = joints.map((j) => j.s);
   const rigidHead = joints[0].x - joints[0].rho - b.min[0], rigidTail = b.max[0] - joints.at(-1).x - joints.at(-1).rho;
-  notes.push({ level: "ok", text: `Flexi: ${joints.length} hidden joints (${segs.length} segments) with a ${gap} mm gap, each bending ${bend}° either way. They print already linked: let it cool, then bend each joint gently to free it` });
+  notes.push({ level: "ok", text: `Flexi: ${joints.length} hidden joint${joints.length > 1 ? "s" : ""} (${segs.length} segments) with a ${gap} mm gap, each bending ${bend}° either way. They print already linked: let it cool, then bend each joint gently to free it` });
   notes.push({ level: rigidTail > 60 ? "warn" : "ok", text: `Rigid: the head end ${rigidHead.toFixed(0)} mm and the tail end ${rigidTail.toFixed(0)} mm${rigidTail > 60 ? " (the tail is too thin there for joints; a thicker or less tapered body gets more)" : ""}` });
   if (Math.min(...sizes) < 0.95) notes.push({ level: "ok", text: `Joints shrink with the body: the smallest is ${Math.round(Math.min(...sizes) * 100)}% of full size` });
   // How the figure moved, for anything that must follow it (its colors): a shift, then a turn about z.
