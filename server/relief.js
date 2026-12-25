@@ -54,6 +54,7 @@ export function findBackground(rgba, w, h, removeBackground, notes) {
     notes.push({ level: "warn", text: "The image edge is not one plain color, so no background was removed" });
     return bg;
   }
+  bg.color = ref;
   const queue = border.filter((i) => bg[i] || near(i));
   for (const i of queue) bg[i] = 1;
   while (queue.length) {
@@ -223,6 +224,44 @@ function unblend(labels, w, h, colorAt, colors) {
       }
     if (!changed) return;
   }
+}
+
+/**
+ * The soft edge where a removed background meets the artwork: a picture on black fades from black to the white rim
+ * over a pixel or two, and those grays come out nearest a dark filament, so the rim gets dark specks standing up. A
+ * cell within RIM cells of the background whose color is a blend of the background and the one color just inside it
+ * takes that inside color. A real outline is wider than the band, so the color just inside is its own and it stays.
+ */
+function unblendRim(labels, w, h, colorAt, colors, bgColor) {
+  const RIM = 2, d = new Uint8Array(w * h).fill(255), queue = [];
+  for (let i = 0; i < w * h; i++) {
+    if (labels[i] < 0) continue;
+    const x = i % w;
+    if (x === 0 || x === w - 1 || i < w || i >= w * (h - 1) || labels[i - 1] < 0 || labels[i + 1] < 0 || labels[i - w] < 0 || labels[i + w] < 0) { d[i] = 1; queue.push(i); }
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q], x = i % w;
+    if (d[i] > RIM) continue;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < w * h && labels[j] >= 0 && d[j] === 255) { d[j] = d[i] + 1; queue.push(j); }
+  }
+  const src = labels.slice(), R = RIM + 1;
+  let changed = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (d[i] > RIM) continue;
+    const x = i % w, y = (i - x) / w, inside = new Set();
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const xx = x + dx, yy = y + dy, j = yy * w + xx;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h && src[j] >= 0 && d[j] > RIM) inside.add(src[j]); // past the band (255: deeper still)
+    }
+    if (inside.size !== 1) continue;
+    const [L] = inside;
+    if (L === src[i]) continue;
+    const c = colorAt(x, y), A = bgColor, B = colors[L], ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+    const t = Math.max(0, Math.min(1, ((c[0] - A[0]) * ab[0] + (c[1] - A[1]) * ab[1] + (c[2] - A[2]) * ab[2]) / (ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2 || 1)));
+    if (distance(c, [A[0] + t * ab[0], A[1] + t * ab[1], A[2] + t * ab[2]]) < distance(c, colors[src[i]])) { labels[i] = L; changed++; }
+  }
+  return changed;
 }
 
 /**
@@ -396,6 +435,7 @@ export function buildRelief(image, input) {
   const fine = palette(pixels, opts.colors + 4), toFilament = fine.map((c) => nearest(c, colors));
   pixels.forEach((p, i) => { art[at[i]] = toFilament[nearest(p, fine)]; });
   unblend(art, aw, ah, (x, y) => { const i = ((y + y0) * W0 + x + x0) * 4; return [rgba[i], rgba[i + 1], rgba[i + 2]]; }, colors);
+  if (bg.color) unblendRim(art, aw, ah, (x, y) => { const i = ((y + y0) * W0 + x + x0) * 4; return [rgba[i], rgba[i + 1], rgba[i + 2]]; }, colors, bg.color);
   const outlineColor = mostCommon(edgeCells(art, aw, ah).map((i) => art[i]), colors.length);
 
   // Backing and hang hole are drawn into the same grid as the artwork, so one tracing pass handles everything.

@@ -940,3 +940,24 @@ test("printers: each printer's project uses its own Bambu profiles and build pla
     assert.ok(settings.nozzle_diameter.every((d) => d === nozzle), `${id} ${nozzle}`);
   }
 });
+
+test("a picture on black: the soft gray edge of a white rim stays white; a real dark outline stays dark", () => {
+  // A disc on black with the 2-pixel gray fade a drawing program leaves at its edge; dark brown and red inside, so
+  // the darkest filament is in play. With ring, a 12-pixel dark brown outline runs round the edge.
+  const darkAtRim = (ring) => {
+    const N = 200, rgba = Buffer.alloc(N * N * 4);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - 100, y - 100), fade = Math.max(0, Math.min(1, (92 - d) / 2));
+      const inner = ring && d > 78 ? [67, 26, 23] : d < 30 ? [67, 26, 23] : d < 50 ? [163, 29, 47] : [252, 251, 249];
+      rgba.set([...inner.map((v) => Math.round(v * fade)), 255], (y * N + x) * 4);
+    }
+    const r = buildRelief({ width: N, height: N, rgba: rgba.toString("base64") }, { widthMm: 80, removeBackground: true, colors: 3 });
+    const lum = (c) => parseInt(c.slice(1, 3), 16) + parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16);
+    const P = r.parts.filter((p) => p.name !== "body").sort((a, b) => lum(a.color) - lum(b.color))[0].positions;
+    let n = 0;
+    for (let i = 0; i < P.length; i += 3) if (Math.hypot(P[i], P[i + 1]) > 38) n++; // the disc is ~40 mm across the radius
+    return n;
+  };
+  assert.equal(darkAtRim(false), 0, "no dark specks on the white rim");
+  assert.ok(darkAtRim(true) > 100, "the real outline ring is kept");
+});
