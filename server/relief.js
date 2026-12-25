@@ -3,7 +3,7 @@ import { hex, nearest, distance, assignFilaments, MAX_FILAMENTS } from "./colors
 import { seat, bounds, checkPrintability, openEdges, BED } from "./mesh.js";
 import { traceBorders, OUT } from "./trace.js";
 import { nestOriented, extrudeShapes, inside, circle } from "./polygons.js";
-import { keyPocket, artBase, magnetSpots as keyMagnetSpots } from "./beltkey.js";
+import { keyPocket, artBase, magnetSpots as keyMagnetSpots, MAGNET_GAP } from "./beltkey.js";
 
 // Narrower than this will not print: 0.35 mm with the 0.4 mm nozzle, 0.2 mm with the 0.2 mm nozzle.
 const MIN_FEATURE = { "0.4": 0.35, "0.2": 0.2 };
@@ -792,7 +792,7 @@ function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, color
   const parts = [];
   const body = { positions: [], triangles: [] };
   if (magnetDia > 0 && magnetDepth > 0) {
-    const r = magnetDia / 2 + 0.15, { spots, edge, apart } = magnetSpots(outline, magnetCount, r);
+    const r = (magnetDia + MAGNET_GAP) / 2, { spots, edge, apart } = magnetSpots(outline, magnetCount, r);
     const pockets = new Map(); // shape → its pockets
     for (const [x, y] of spots) {
       const host = outline.find((s) => inside([x, y], s.outer) && !s.holes.some((hole) => inside([x, y], hole)));
@@ -801,7 +801,7 @@ function solids(borders, { colors, count, cell, raised, bodyColor, baseMm, color
     extrudeShapes(outline.map((s) => (pockets.has(s) ? { outer: s.outer, holes: [...s.holes, ...pockets.get(s)] } : s)), 0, magnetDepth, body);
     extrudeShapes(outline, magnetDepth, baseMm, body);
     const n = spots.length;
-    notes.push({ level: "ok", text: `${n === 1 ? "Magnet pocket" : `${n} magnet pockets`} ${(magnetDia + 0.3).toFixed(1)} mm wide, ${magnetDepth} mm deep in the back, ${edge.toFixed(1)} mm or more from the edge${n > 1 ? ` and ${apart.toFixed(1)} mm or more apart` : ""}, with ${(baseMm - magnetDepth).toFixed(1)} mm of plastic above; glue the magnet${n > 1 ? "s" : ""} in` });
+    notes.push({ level: "ok", text: `${n === 1 ? "Magnet pocket" : `${n} magnet pockets`} ${(magnetDia + MAGNET_GAP).toFixed(1)} mm wide, ${magnetDepth} mm deep in the back, ${edge.toFixed(1)} mm or more from the edge${n > 1 ? ` and ${apart.toFixed(1)} mm or more apart` : ""}, with ${(baseMm - magnetDepth).toFixed(1)} mm of plastic above; glue the magnet${n > 1 ? "s" : ""} in` });
   } else extrudeShapes(outline, 0, baseMm, body);
   parts.push({ name: "body", color: hex(colors[bodyColor]), ...body });
 

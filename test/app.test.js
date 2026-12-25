@@ -82,7 +82,7 @@ test("round magnet: background cut away, smooth watertight colors, glue pocket i
   assert.ok(Math.abs(size[0] - 70) < 0.01 && Math.abs(size[2] - 5) < 0.01, size.join()); // body raised to fit the magnet
   const body = r.parts[0];
   assert.equal(body.color, r.parts.find((p) => p.color === body.color && p !== body)?.color, "the sides take the outline color");
-  const disc = Math.PI * 35 ** 2 * 4, pocket = Math.PI * 6.15 ** 2 * 3;
+  const disc = Math.PI * 35 ** 2 * 4, pocket = Math.PI * 6.25 ** 2 * 3;
   assert.ok(Math.abs(volume(body) - (disc - pocket)) / disc < 0.01, `body volume ${volume(body)}`);
   assert.equal(new Set(r.parts.map((p) => p.slot)).size, 3);
   for (const p of r.parts) assert.ok(volume(p) > 0, p.name + " is inside out");
@@ -656,7 +656,7 @@ test("raised art: 1–6 magnet pockets spread evenly inside the shape, with a wa
   for (const n of [1, 2, 3, 4, 6]) {
     const r = buildRelief(image, { widthMm: 60, magnetDia: 6, magnetDepth: 2.2, magnetCount: n });
     assert.deepEqual(fails(r), []);
-    assert.ok(r.checks.some((c) => (n === 1 ? /^Magnet pocket 6\.3 mm wide/ : new RegExp(`^${n} magnet pockets 6\\.3 mm wide`)).test(c.text)), JSON.stringify(r.checks));
+    assert.ok(r.checks.some((c) => (n === 1 ? /^Magnet pocket 6\.5 mm wide/ : new RegExp(`^${n} magnet pockets 6\\.5 mm wide`)).test(c.text)), JSON.stringify(r.checks));
   }
   assert.throws(() => buildRelief(image, { widthMm: 20, magnetDia: 6, magnetDepth: 2.2, magnetCount: 6 }), /magnets don't fit/);
   // Even spacing: the gap to the edge matches the gap between magnets; a deep pocket thickens the base.

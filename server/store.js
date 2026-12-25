@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { writeSTL, useBed } from "./mesh.js";
+import { MAGNET_GAP } from "./beltkey.js";
 import { PRINTERS, DEFAULT_PRINTER } from "./printers.js";
 import { write3MF, pieces, NOZZLES } from "./threemf.js";
 
@@ -95,7 +96,7 @@ export function publicSettings() {
   const key = s.falKey || process.env.FAL_KEY || "";
   // Never the key itself: only that one is saved and its last 4 characters, so the user can tell which one.
   return { bambuPath: s.bambuPath, fal: !!key, falHint: key ? key.slice(-4) : "", falFromEnv: !s.falKey && !!process.env.FAL_KEY,
-    magnet: myMagnet(), defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [],
+    magnet: myMagnet(), magnetGap: MAGNET_GAP, defaults: cleanDefaults(s.defaults), artStyles: s.artStyles || [],
     pictureRules: existsSync(MY_PICTURE_RULES) ? readFileSync(MY_PICTURE_RULES, "utf8").replace(/\r\n/g, "\n") : appPictureRules(),
     pictureRulesDefault: appPictureRules(), pictureRulesMine: existsSync(MY_PICTURE_RULES), beltRules: beltRules(),
     printers: Object.fromEntries(Object.entries(PRINTERS).map(([id, p]) => [id, { name: p.name, bed: p.bed, ams: p.ams, note: p.note }])) };
@@ -122,8 +123,8 @@ export function myMagnet() {
   const m = getSettings().magnet || {};
   return { dia: +m.dia > 0 ? +m.dia : 6, thick: +m.thick > 0 ? +m.thick : 2 };
 }
-/** A pocket for the user's magnets: 0.3 mm wider (in relief.js) and 0.2 mm deeper, so it sits flush with room for glue. */
-export const magnetNote = () => { const { dia, thick } = myMagnet(); return `The user's magnets are ${dia} × ${thick} mm discs: use that size for any magnet pocket unless told otherwise (pocket ${dia + 0.3} mm wide, ${thick + 0.2} mm deep).`; };
+/** A pocket for the user's magnets: MAGNET_GAP wider and 0.2 mm deeper, so it sits flush with room for glue. */
+export const magnetNote = () => { const { dia, thick } = myMagnet(); return `The user's magnets are ${dia} × ${thick} mm discs: use that size for any magnet pocket unless told otherwise (pocket ${+(dia + MAGNET_GAP).toFixed(1)} mm wide, ${thick + 0.2} mm deep).`; };
 export function saveSettings(input = {}) {
   mkdirSync(DATA, { recursive: true });
   const s = getSettings();

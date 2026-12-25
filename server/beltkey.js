@@ -35,7 +35,9 @@ export const KEY_BASE = KEY.depth + KEY.extra + COVER;
  * only as much depth as one magnet: a pair either side of the key (wide pieces) or above and below it, or both
  * pairs for a stronger hold. Each piece of art and its plate get the same spots. magnet: {dia, thick} mm.
  */
-export const magnetPocket = ({ dia, thick }) => ({ r: dia / 2 + 0.15, depth: thick + 0.2 });
+/** How much wider than the magnet its pocket is (mm): printed holes come out a little small, and glue needs room. */
+export const MAGNET_GAP = 0.5;
+export const magnetPocket = ({ dia, thick }) => ({ r: (dia + MAGNET_GAP) / 2, depth: thick + 0.2 });
 /** Where the magnets go, from the key's centre, for a piece w × h mm: up to count (2 or 4); [] when none fit. */
 export function magnetSpots(magnet, w, h, count = 2) {
   const { r } = magnetPocket(magnet), x = KEY.bottom / 2 + 2 + r, y = KEY.height / 2 + 2 + r;
