@@ -110,10 +110,13 @@ function binned(feats, weights) {
   });
   return [...bins.values()].map((b) => ({ c: b.c.map((v) => v / b.w), w: b.w }));
 }
+// Only colors within REACH of a paint move it: a small accent (dark eyes) is not dragged into a big band of shading
+// around it, which would turn it into one more shade of the fur.
+const REACH = 30 ** 2;
 function lloyd(pts, centres, rounds = 20) {
   for (let it = 0; it < rounds; it++) {
     const sum = centres.map(() => [0, 0, 0, 0]);
-    for (const p of pts) { const [k] = nearestCentre(p.c, centres); for (let i = 0; i < 3; i++) sum[k][i] += p.c[i] * p.w; sum[k][3] += p.w; }
+    for (const p of pts) { const [k, d] = nearestCentre(p.c, centres); if (d > REACH) continue; for (let i = 0; i < 3; i++) sum[k][i] += p.c[i] * p.w; sum[k][3] += p.w; }
     sum.forEach((s, i) => { if (s[3]) centres[i] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
   }
   return centres;
@@ -136,6 +139,18 @@ function isBlend(c, centres) {
   return false;
 }
 
+/** The middle of the colors within SAME of c that are nearer to c than to any of the paints already chosen. */
+function settle(pts, c, centres) {
+  const sum = [0, 0, 0, 0];
+  for (const p of pts) {
+    const d = dist2w(p.c, c);
+    if (d >= SAME || centres.some((m) => dist2w(p.c, m) < d)) continue;
+    for (let i = 0; i < 3; i++) sum[i] += p.c[i] * p.w;
+    sum[3] += p.w;
+  }
+  return sum[3] ? sum.slice(0, 3).map((v) => v / sum[3]) : c;
+}
+
 /** The distinct paints among binned points, at most `count`: centres in paintOf space. */
 function findPaints(pts, count, { blends = false } = {}) {
   const total = pts.reduce((s, p) => s + p.w, 0);
@@ -152,14 +167,26 @@ function findPaints(pts, count, { blends = false } = {}) {
   const pool = pts.filter((p) => p.support > total * 0.003);
   // Start from the commonest color; add the color least like any chosen yet (weighted, so noise loses), refine,
   // merge look-alikes, and repeat while there are slots and genuinely different colors left.
+  // A candidate that settles back into a color already chosen (a shading shade between cream fur and its drawn
+  // outline) is not tried again, so the search moves on to the real accents (pink ears, dark eyes) instead of
+  // picking the same shade every round.
   let centres = [(pool.length ? pool : pts).reduce((a, b) => (b.support > a.support ? b : a)).c];
-  for (let round = 0; round < 10 && centres.length < count; round++) {
+  const tried = [];
+  for (let round = 0; round < 16 && centres.length < count; round++) {
     let best = null, bs = 0;
-    for (const p of pool) { const [, d] = nearestCentre(p.c, centres); if (d > SAME && d * Math.sqrt(p.support) > bs && (blends || !isBlend(p.c, centres))) { bs = d * Math.sqrt(p.support); best = p; } }
+    for (const p of pool) {
+      const [, d] = nearestCentre(p.c, centres);
+      if (d > SAME && d * Math.sqrt(p.support) > bs && !tried.some((t) => dist2w(p.c, t) < SAME) && (blends || !isBlend(p.c, centres))) { bs = d * Math.sqrt(p.support); best = p; }
+    }
     if (!best) break;
-    centres = lloyd(pts, [...centres, best.c]);
-    for (let i = 0; i < centres.length; i++)
-      for (let j = centres.length - 1; j > i; j--) if (dist2w(centres[i], centres[j]) < SAME) centres.splice(j, 1);
+    const before = centres.length;
+    // The new paint settles on the colors right around it only: letting it wander (k-means) walks a small accent
+    // (dark eyes) along the drawn outlines into the fur's shading, and the accent is lost.
+    let next = [...centres, settle(pts, best.c, centres)];
+    for (let i = 0; i < next.length; i++)
+      for (let j = next.length - 1; j > i; j--) if (dist2w(next[i], next[j]) < SAME) next.splice(j, 1);
+    if (next.length <= before) { tried.push(best.c); continue; } // merged away: keep the colors found so far
+    centres = next;
   }
   return centres;
 }
@@ -220,7 +247,7 @@ export function photoPaints(images, count = 6) {
  * Returns { paint: slot per triangle (1-based, slot 1 the largest area), palette: { slot: "#rrggbb" } }.
  * Regions smaller than minArea mm² are merged into their surroundings so the printer is not asked for specks.
  */
-export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = {}) {
+export function reduceColors(mesh, colors, count, { photo = [], minArea = 3, minWidth = 0.8 } = {}) {
   const { positions: P, triangles: T } = mesh, n = T.length / 3;
   const area = Float64Array.from({ length: n }, (_, t) => triangleArea(P, T, t));
   const labs = colors.map((c) => paintOf(lab(c)));
@@ -311,6 +338,7 @@ export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = 
     }
     if (!changed) break;
   }
+  mergeThin(P, T, label, area, adj, minWidth);
   // Each color's printed shade averages the triangles that were that color all along (borders blend); slots go largest first.
   const acc = centres.map(() => ({ rgb: [0, 0, 0], w: 0, all: 0 }));
   for (let t = 0; t < n; t++) {
@@ -325,6 +353,49 @@ export function reduceColors(mesh, colors, count, { photo = [], minArea = 3 } = 
   const slot = new Map(order.map((k, i) => [k, i + 1]));
   const palette = Object.fromEntries(order.map((k, i) => [i + 1, shades ? shades[k] : hex(acc[k].rgb.map((v) => v / acc[k].w))]));
   return { paint: Array.from(label, (l) => slot.get(l)), palette };
+}
+
+/**
+ * Thin bands of a color (drawn outlines that a picture-made texture carries onto the model: a brown line round each
+ * toe and eye) print as a ragged line and cost a color change on every layer they cross. A region whose mean width
+ * (2 × area / border length) is under minWidth mm joins the color it shares the most border with. Patches that
+ * matter (ears, toe pads, eyes, blush) are much wider and stay.
+ */
+function mergeThin(P, T, label, area, adj, minWidth) {
+  const n = T.length / 3;
+  const edgeLen = (t, o) => {
+    const a = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]], shared = a.filter((v) => v === T[o * 3] || v === T[o * 3 + 1] || v === T[o * 3 + 2]);
+    if (shared.length < 2) return 0;
+    const [u, v] = shared;
+    return Math.hypot(P[u * 3] - P[v * 3], P[u * 3 + 1] - P[v * 3 + 1], P[u * 3 + 2] - P[v * 3 + 2]);
+  };
+  for (let round = 0; round < 3; round++) {
+    const region = new Int32Array(n).fill(-1), regions = [];
+    for (let s = 0; s < n; s++) {
+      if (region[s] >= 0) continue;
+      const stack = [s], members = [];
+      region[s] = regions.length;
+      let a = 0, edge = 0;
+      const border = new Map();
+      while (stack.length) {
+        const t = stack.pop();
+        members.push(t); a += area[t];
+        for (const o of adj[t]) {
+          if (label[o] === label[s]) { if (region[o] < 0) { region[o] = regions.length; stack.push(o); } }
+          else { const l = edgeLen(t, o); edge += l; border.set(label[o], (border.get(label[o]) || 0) + l); }
+        }
+      }
+      regions.push({ members, a, edge, border });
+    }
+    let changed = false;
+    for (const r of regions) {
+      if (!r.edge || !r.border.size || (2 * r.a) / r.edge >= minWidth) continue;
+      const to = [...r.border].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
+      for (const t of r.members) label[t] = to;
+      changed = true;
+    }
+    if (!changed) break;
+  }
 }
 
 /**

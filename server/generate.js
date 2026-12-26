@@ -310,7 +310,8 @@ async function tune(job, emit) {
   const allowed = Object.keys(carved ? SCULPTED_PARAMS : art ? RELIEF_PARAMS : SCULPT_PARAMS);
   const changes = Object.fromEntries(Object.entries(job.changes || {}).filter(([k]) => allowed.includes(k)));
   if (!Object.keys(changes).length) throw new Error("nothing to change");
-  if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
+  // The photos' colors are picked again each rebuild (it takes a moment), so improvements to the picking reach old models.
+  if (!art && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
   emit({ type: "status", text: "Rebuilding…" });
   const built = await (carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...changes }) : art ? buildRelief(src.image, { ...meta.params, nozzle: meta.nozzle || meta.params?.nozzle, ...changes }) : buildSculpt(src, { ...meta.params, ...changes }));
   if (job.asNew) {
@@ -355,7 +356,8 @@ async function chat(job, emit, signal) {
       const src = store.source(projectId, n);
       if (!src) throw new Error("this version was made before sources were kept; make it again to adjust it");
       // Figures made before photo color matching: match them to their photos now.
-      if (!art && !src.photoPaints && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
+      // The photos' colors are picked again each rebuild (it takes a moment), so improvements to the picking reach old models.
+  if (!art && src.colors) { const own = images.filter((i) => i.view !== "skip"); if (own.length) src.photoPaints = photoPaints(own); }
       emit({ type: "status", text: "Rebuilding…" });
       const built = carved ? buildSculpted(src.image, src.depth || await estimateDepth(src.image), { ...meta.params, ...r.changes }) : art ? buildRelief(src.image, { ...meta.params, ...r.changes }) : buildSculpt(src, { ...meta.params, ...r.changes });
       result = { ...built, summary: meta.summary };
