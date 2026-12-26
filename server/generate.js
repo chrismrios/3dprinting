@@ -135,14 +135,14 @@ function save(job, result, kind, extra = {}) {
     const meta = store.replaceVersion(job.projectId, job.n, {
       mode: job.mode, prompt: job.prompt || "", model: job.model || null, summary: result.summary || "", checks: result.checks,
       engine: extra.engine || null, ...(extra.cost !== undefined && { cost: extra.cost }),
-    }, { parts: result.parts, png: result.png, script: result.script, images: job.images?.length ? job.images : undefined, source: result.source, params: result.params });
+    }, { parts: result.parts, png: result.png, script: result.script, images: job.images?.length ? job.images : undefined, source: result.source, original: result.original, params: result.params });
     return { ...meta, projectId: job.projectId };
   }
   const projectId = job.projectId || store.createProject(job.name || job.prompt || "Untitled", kind).id;
   const v = store.addVersion(projectId, {
     mode: job.mode, parent: job.parent || null, prompt: job.prompt || "", model: job.model || null, ...(extra.nozzle && { nozzle: extra.nozzle }),
     summary: result.summary || "", checks: result.checks, engine: extra.engine || null, ...(extra.cost !== undefined && { cost: extra.cost }),
-  }, { parts: result.parts, png: result.png, script: result.script, images: job.images, source: result.source, params: result.params });
+  }, { parts: result.parts, png: result.png, script: result.script, images: job.images, source: result.source, original: result.original, params: result.params });
   return { ...v, projectId };
 }
 
@@ -246,7 +246,9 @@ async function sculpt(job, emit, signal) {
   const candidates = [], spends = [];
   if (s.engine === "import") {
     if (!s.file?.data) throw new Error("choose a model file (GLB, OBJ or STL)");
-    candidates.push({ mesh: readMesh(Buffer.from(s.file.data, "base64"), s.file.name), label: s.file.name });
+    const data = Buffer.from(s.file.data, "base64"), mesh = readMesh(data, s.file.name);
+    mesh.original = { data, name: s.file.name, info: { service: "upload", at: new Date().toISOString() } };
+    candidates.push({ mesh, label: s.file.name });
   } else {
     if (!ENGINES[s.engine]) throw new Error("pick a 3D engine");
     const e = ENGINES[s.engine];
@@ -272,12 +274,14 @@ async function sculpt(job, emit, signal) {
   const paints = images.length ? photoPaints(images) : [];
   let projectId = job.projectId, last;
   for (const c of candidates) {
+    const original = c.mesh.original; // saved as its own file, not inside the source
+    delete c.mesh.original;
     if (paints.length) c.mesh.photoPaints = paints;
     emit({ type: "status", text: params.colors > 1 ? "Making it printable and painting its colors…" : "Making it printable…" });
     const built = buildSculpt(c.mesh, params);
     if (c.notes?.length) built.checks.push(...c.notes);
     emit({ type: "preview", parts: built.parts, checks: built.checks });
-    last = save({ ...job, projectId, update: job.update && c === candidates[0] }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh }, "sculpt", { engine: s.engine, cost: c.cost });
+    last = save({ ...job, projectId, update: job.update && c === candidates[0] }, { ...built, summary: `Shape from ${c.label}.`, source: c.mesh, original }, "sculpt", { engine: s.engine, cost: c.cost });
     projectId = last.projectId;
   }
   store.tagSpend(spends, projectId);

@@ -18,7 +18,8 @@ const beltRules = () => readFileSync(new URL("../prompts/belt.md", import.meta.u
 const appPictureRules = () => readFileSync(PICTURE_RULES, "utf8").replace(/\r\n/g, "\n");
 const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", magnet: { dia: 6, thick: 2 } };
 const MAX_UNDO = 15;
-const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz"];
+// original.*: the model file as it was first made or uploaded (fal.ai's GLB with its texture), kept byte for byte.
+const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz", "original.glb", "original.obj", "original.stl", "original.json"];
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 function writeJson(path, value) {
@@ -227,6 +228,12 @@ function writeFiles(d, name, data, meta = {}) {
   if (data.png) writeFileSync(join(d, "preview.png"), data.png);
   if (data.script) writeFileSync(join(d, "script.sculta"), data.script);
   if (data.images?.length) writeJson(join(d, "images.json"), data.images);
+  if (data.original) {
+    const ext = (data.original.name.match(/\.(glb|obj|stl)$/i)?.[1] || "glb").toLowerCase();
+    for (const f of ["original.glb", "original.obj", "original.stl"]) rmSync(join(d, f), { force: true }); // a remake replaces it
+    writeFileSync(join(d, `original.${ext}`), data.original.data);
+    writeJson(join(d, "original.json"), { ...data.original.info, file: `original.${ext}`, name: data.original.name, bytes: data.original.data.length });
+  }
   if (data.source) writeFileSync(join(d, "source.json.gz"), gzipSync(JSON.stringify(data.source, (k, v) => (ArrayBuffer.isView(v) ? Array.from(v) : v))));
 }
 const describe = (data) => ({

@@ -592,11 +592,6 @@ function findModelUrl(x) {
   }
   return null;
 }
-async function download(url, signal) {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`model download failed: ${res.status}`);
-  return readMesh(Buffer.from(await res.arrayBuffer()), new URL(url).pathname);
-}
 
 /** One provider (fal.ai), four price tiers. Prices are fal.ai's list prices per model in USD: shape only, and
  *  with color (the textured model, which the app reduces to AMS colors). extraViews is added when Best gets
@@ -614,7 +609,7 @@ export const ENGINES = {
   detailed: { label: "Detailed · Tripo H3.5", price: 0.45, colorPrice: 0.55, multi: "tripo",
     note: "Same as Draft with Tripo's detailed geometry: sharper faces, fur and edges.",
     photos: "1–4: Front, then Left side, Back, Right side", colorInfo: "Yes, +$0.10", bestFor: "Faces, fur and sharp edges" },
-  best: { label: "Best · Hunyuan 3D 3.6", price: 0.6, colorPrice: 1.4, extraViews: 0.2, colorExtraViews: 0.6, multi: "views",
+  best: { label: "Best · Hunyuan 3D 3.6", price: 0.5, colorPrice: 1.3, extraViews: 0, colorExtraViews: 0.4, multi: "views",
     note: "Top quality. Mark which side each photo shows; a straight front and a straight back photo help most.",
     photos: "1–4, each marked Front, Back, Left or Right", colorInfo: "Yes, +$0.80", bestFor: "The best shape and detail" },
 };
@@ -674,7 +669,7 @@ async function fal(model, input, { signal, onStatus }) {
   const out = await fetchJson(result, { headers }, signal);
   const url = findModelUrl(out);
   if (!url) throw new Error("fal.ai returned no model file");
-  return url;
+  return { url, requestId: sub.request_id || null };
 }
 
 /** The fal.ai request for each tier. Exported for the tests. */
@@ -688,7 +683,7 @@ export function falRequest(engine, images, color = false) {
   if (engine === "blend") return rest.length ? ["fal-ai/trellis-2/multi", { image_urls: [front, ...rest] }] : ["fal-ai/trellis-2", { image_url: front }];
   if (engine === "best") {
     const set = viewSet(images), image_url = dataUrl(set.front);
-    const input = color ? { image_url, generate_type: "Normal", texture_format: "png", texture_resolution: "2k", enable_pbr: false } : { image_url, generate_type: "Geometry" };
+    const input = color ? { image_url, generate_type: "Normal", texture_format: "png", texture_resolution: "4k", enable_pbr: false } : { image_url, generate_type: "Geometry" };
     if (set.views.length) input.view_images = set.views.map(({ img, view }) => ({ view, image_url: dataUrl(img) }));
     return ["hunyuan-3d/v3.6/image-to-3d", input];
   }
@@ -708,7 +703,15 @@ export function tripoViews(images) {
 /** Makes a mesh from one or more photos of the same object. */
 export async function generateShape(engine, images, opts) {
   if (!images.length) throw new Error("add at least one photo");
-  const url = await fal(...falRequest(engine, images, opts.color), opts);
+  const [model, input] = falRequest(engine, images, opts.color);
+  const { url, requestId } = await fal(model, input, opts);
   opts.onStatus?.("Downloading the model…");
-  return download(url, opts.signal);
+  const res = await fetch(url, { signal: opts.signal });
+  if (!res.ok) throw new Error(`model download failed: ${res.status}`);
+  const data = Buffer.from(await res.arrayBuffer()), name = new URL(url).pathname.split("/").pop() || "model.glb";
+  const mesh = readMesh(data, name);
+  // The file exactly as fal made it (full detail, its own color texture), kept with the model: every later export
+  // (print, game) is made from it on this PC, so the paid step never runs again for this model.
+  mesh.original = { data, name, info: { service: "fal.ai", model, engine, requestId, color: !!opts.color, at: new Date().toISOString() } };
+  return mesh;
 }

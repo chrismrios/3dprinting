@@ -221,9 +221,10 @@ function boxGLB(sx, sy, sz) {
 
 test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", async (t) => {
   const glb = boxGLB(10, 20, 30);
-  let submitted = null;
+  let submitted = null, falCalls = 0;
   const fake = createServer(async (req, res) => {
     const port = fake.address().port;
+    if (req.url !== "/balance") falCalls++;
     if (req.url === "/model.glb") return res.end(glb);
     if (req.url === "/balance") return res.end("12.5");
     res.setHeader("Content-Type", "application/json");
@@ -271,6 +272,19 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   assert.equal(after.recent[0].name, "Spend");
   const listed = (await (await fetch(base + "/api/projects")).json()).find((p) => p.name === "Spend");
   near0(listed.cost, 0.4); // the gallery shows what the model cost
+  // fal's file is kept byte for byte, with where it came from; a rebuild from it never calls fal again.
+  const { versionFile } = await import("../server/store.js");
+  const { readFileSync } = await import("node:fs");
+  assert.ok(Buffer.from(readFileSync(versionFile(listed.id, 1, "original.glb"))).equals(glb), "original.glb is fal's file");
+  const info = JSON.parse(readFileSync(versionFile(listed.id, 1, "original.json")));
+  assert.equal(info.requestId, "r1");
+  assert.equal(info.service, "fal.ai");
+  const calls = falCalls;
+  const tune = { mode: "tune", projectId: listed.id, n: 1, changes: { heightMm: 60 } };
+  const { id: t2 } = await (await fetch(base + "/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tune) })).json();
+  assert.match(await (await fetch(`${base}/api/jobs/${t2}`)).text(), /"type":"done"/);
+  assert.equal(falCalls, calls, "a rebuild does not call fal.ai");
+  assert.ok(Buffer.from(readFileSync(versionFile(listed.id, 1, "original.glb"))).equals(glb), "and the original stays");
   delete process.env.FAL_KEY;
   delete process.env.FAL_BALANCE_URL;
 });
@@ -296,8 +310,11 @@ test("sculpt: each fal.ai tier asks for shape only, and costs add up", async () 
   near(engineCost("draft", 1), 0.3);
   near(engineCost("draft", 3, true), 0.9);
   near(engineCost("detailed", 2, false), 0.45);
-  near(engineCost("best", 1), 0.6);
-  near(engineCost("best", 4, true), 0.8); // views, never one per photo
+  // fal's prices for Hunyuan 3D 3.6 (2026-12-26): $0.50 shape only with or without views, $1.30 textured, $1.70 textured with views.
+  near(engineCost("best", 1), 0.5);
+  near(engineCost("best", 4, true), 0.5); // views, never one per photo
+  near(engineCost("best", 1, false, true), 1.3);
+  near(engineCost("best", 3, false, true), 1.7);
 });
 
 test("sculpt: gaps are closed and simplifying keeps the surface watertight", async () => {
