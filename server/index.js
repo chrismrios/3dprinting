@@ -18,7 +18,7 @@ import { PNG } from "pngjs";
 import { meshBin } from "./meshbin.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".stl": "model/stl", ".3mf": "model/3mf", ".glb": "model/gltf-binary", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const jobs = new Map();
 
 // Besides localhost, accept this machine's own Tailscale name (reached via "tailscale serve", tailnet only).
@@ -231,6 +231,12 @@ async function api(req, res, path) {
         const zip = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
         res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-cache", Vary: "Accept-Encoding", ...(zip && { "Content-Encoding": "gzip" }) });
         return res.end(zip ? (bin.gz ??= gzipSync(bin, { level: 1 })) : bin);
+      }
+      if (c === "shape.glb" && m === "GET") {
+        const p = store.shapeGLB(id, n);
+        if (!p) return send(res, 404, { error: "this model has no 3D shape file to export" });
+        const safe = store.getProject(id).name.replace(/[^\w -]+/g, "").trim() || "model";
+        return file(res, p, { "Content-Disposition": `attachment; filename="${safe}-v${+n}-shape.glb"` });
       }
       if (["mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png"].includes(c) && m === "GET") {
         const p = store.versionFile(id, n, c);

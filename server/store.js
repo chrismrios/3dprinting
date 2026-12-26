@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { writeSTL, useBed } from "./mesh.js";
+import { shapeOnlyGLB, meshGLB } from "./glb.js";
 import { MAGNET_GAP } from "./beltkey.js";
 import { PRINTERS, DEFAULT_PRINTER } from "./printers.js";
 import { write3MF, pieces, NOZZLES } from "./threemf.js";
@@ -19,7 +20,7 @@ const appPictureRules = () => readFileSync(PICTURE_RULES, "utf8").replace(/\r\n/
 const DEFAULT_SETTINGS = { bambuPath: "C:\\Program Files\\Bambu Studio\\bambu-studio.exe", falKey: "", magnet: { dia: 6, thick: 2 } };
 const MAX_UNDO = 15;
 // original.*: the model file as it was first made or uploaded (fal.ai's GLB with its texture), kept byte for byte.
-const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz", "original.glb", "original.obj", "original.stl", "original.json"];
+const VERSION_FILES = ["meta.json", "mesh.json", "model.stl", "model.3mf", "preview.png", "thumb.png", "script.sculta", "images.json", "source.json.gz", "original.glb", "original.obj", "original.stl", "original.json", "shape.glb"];
 
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 function writeJson(path, value) {
@@ -230,7 +231,7 @@ function writeFiles(d, name, data, meta = {}) {
   if (data.images?.length) writeJson(join(d, "images.json"), data.images);
   if (data.original) {
     const ext = (data.original.name.match(/\.(glb|obj|stl)$/i)?.[1] || "glb").toLowerCase();
-    for (const f of ["original.glb", "original.obj", "original.stl"]) rmSync(join(d, f), { force: true }); // a remake replaces it
+    for (const f of ["original.glb", "original.obj", "original.stl", "shape.glb"]) rmSync(join(d, f), { force: true }); // a remake replaces it
     writeFileSync(join(d, `original.${ext}`), data.original.data);
     writeJson(join(d, "original.json"), { ...data.original.info, file: `original.${ext}`, name: data.original.name, bytes: data.original.data.length });
   }
@@ -398,6 +399,23 @@ export function images(id, n) {
   const many = versionFile(id, n, "images.json"), one = versionFile(id, n, "image.json");
   return many ? readJson(many) : one ? [readJson(one)] : [];
 }
+/**
+ * The model's shape as a .glb with no color, saved with the version (shape.glb) the first time it is asked for. From
+ * the original GLB as made (full detail, same placement); a model kept before originals were saved uses its kept
+ * shape, and an uploaded STL or OBJ its kept shape too. Null when the version has neither (designs, raised art).
+ */
+export function shapeGLB(id, n) {
+  const have = versionFile(id, n, "shape.glb");
+  if (have) return have;
+  const d = dir(id, n), glb = versionFile(id, n, "original.glb");
+  let out = null;
+  if (glb) out = shapeOnlyGLB(readFileSync(glb));
+  else { const src = source(id, n); if (src?.positions && src?.triangles) out = meshGLB(src); }
+  if (!out) return null;
+  writeFileSync(join(d, "shape.glb"), out);
+  return join(d, "shape.glb");
+}
+
 export function source(id, n) {
   const p = versionFile(id, n, "source.json.gz");
   if (!p) return null;

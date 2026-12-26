@@ -285,6 +285,16 @@ test("sculpt: GLB from a stand-in fal.ai, stood up, scaled, flat base closed", a
   assert.match(await (await fetch(`${base}/api/jobs/${t2}`)).text(), /"type":"done"/);
   assert.equal(falCalls, calls, "a rebuild does not call fal.ai");
   assert.ok(Buffer.from(readFileSync(versionFile(listed.id, 1, "original.glb"))).equals(glb), "and the original stays");
+  // The shape as a .glb, no color: made from the original, saved with the model, same triangles.
+  const res = await fetch(`${base}/api/projects/${listed.id}/v/1/shape.glb`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition"), /Spend-v1-shape\.glb/);
+  const { readMesh } = await import("../server/sculpt.js");
+  const shape = readMesh(Buffer.from(await res.arrayBuffer()), "s.glb"), whole = readMesh(glb, "o.glb");
+  assert.equal(shape.triangles.length, whole.triangles.length);
+  assert.ok(!shape.colors, "no color");
+  assert.ok(versionFile(listed.id, 1, "shape.glb"), "saved with the model");
+  assert.equal(falCalls, calls, "exporting does not call fal.ai");
   delete process.env.FAL_KEY;
   delete process.env.FAL_BALANCE_URL;
 });

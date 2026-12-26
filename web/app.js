@@ -695,6 +695,8 @@ async function showVersion(v) {
     }) }), ` ${names.join(", ")}`)));
   $("#dl3mf").href = url("model.3mf");
   $("#dlStl").href = url("model.stl");
+  $("#dlGlb").href = url("shape.glb");
+  $("#dlGlb").hidden = kind !== "sculpt";
   // A belt also comes as two print files, each set up for its own nozzle, so the 0.2 art needs no switching.
   const twoFiles = kind === "belt" && v.parts.some((p) => / art/.test(p.name)) && v.parts.some((p) => !/ art/.test(p.name));
   $("#beltFiles").hidden = !twoFiles;
