@@ -31,7 +31,19 @@ function tailscaleName() {
     return null;
   }
 }
-const HOSTS = new Set(["localhost", "127.0.0.1", ...(process.env.PRINT_STUDIO_TAILSCALE === "0" ? [] : [tailscaleName()]).filter(Boolean)]);
+const TAILNET = process.env.PRINT_STUDIO_TAILSCALE !== "0";
+const HOSTS = new Set(["localhost", "127.0.0.1", ...(TAILNET ? [tailscaleName()] : []).filter(Boolean)]);
+// The name lookup can fail at startup (Tailscale not up yet, or slow): ask again, at most once a minute, when a
+// ts.net name comes in that we don't know yet. Only this machine's own name is ever added.
+let lastLookup = 0;
+function knownHost(host) {
+  if (HOSTS.has(host)) return true;
+  if (!TAILNET || !host.endsWith(".ts.net") || Date.now() - lastLookup < 60000) return false;
+  lastLookup = Date.now();
+  const name = tailscaleName();
+  if (name) HOSTS.add(name);
+  return HOSTS.has(host);
+}
 
 /** The sliced file's toolpaths: without a layer, the list of layers and which one is the picture's face; with one,
  *  its paths (compressed: a detailed layer is a few hundred KB of numbers). */
@@ -277,7 +289,7 @@ export function createApp() {
     try {
       // Reject other hostnames (DNS rebinding) and cross-site writes.
       const host = (req.headers.host || "").replace(/:\d+$/, "");
-      if (!HOSTS.has(host.toLowerCase())) return send(res, 403, { error: "forbidden host" });
+      if (!knownHost(host.toLowerCase())) return send(res, 403, { error: "forbidden host" });
       const origin = req.headers.origin;
       if (req.method !== "GET" && origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: "forbidden origin" });
       if (["POST", "PUT"].includes(req.method) && !/^application\/json/.test(req.headers["content-type"] || ""))
